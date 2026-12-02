@@ -8,6 +8,31 @@ signal calibrated
 
 var calibration_offset := Quaternion.IDENTITY
 var is_calibrated := false
+## True until plane detection starts tip tracking (set by GameManager): the model is then
+## held in view at the settings' preview offset, showing the IMU orientation.
+var preview := true
+## Size, preview position and ray offset (see StylusViewSettings).
+var view := StylusViewSettings.shared()
+var _model_transforms := {}
+
+
+func _ready():
+	for child in get_children():
+		if child is Node3D:
+			_model_transforms[child] = child.transform
+	apply_model_scale()
+
+
+## Re-applies view.model_scale. The node's origin is the tip, so scaling the children's
+## transforms (position too) shrinks the model towards the tip.
+func apply_model_scale():
+	for child in _model_transforms:
+		child.transform = _model_transforms[child].scaled(Vector3.ONE * view.model_scale)
+
+
+func _process(_delta):
+	if preview and head_anchor:
+		global_position = head_anchor.global_transform * view.preview_offset
 
 
 # Restored — orientation is back to coming from the IMU via
@@ -77,8 +102,12 @@ func reset_calibration():
 
 
 func set_position_from_tracker(camera_position: Vector3):
+	if preview:
+		return
 	if head_anchor:
-		global_position = head_anchor.camera_to_world() * camera_position
+		# Head orientation plus the stylus's own camera offset, not the plane alignment
+		# calibration, which is tuned by eye for planes and displaced the stylus.
+		global_position = head_anchor.global_transform * (view.ray_offset + camera_position)
 	else:
 		position = camera_position
 

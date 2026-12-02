@@ -1,11 +1,11 @@
 class_name GlassesCalibration
 extends RefCounted
 
-## How the glasses' RGB camera and displays relate to the wearer's eyes. Camera data
-## (planes, stylus tip) is moved into world space through camera_to_head(), and the eye
-## cameras use eye_fov. Tuned in calibration mode ("Luminex Calibrate") and saved on the
-## Pi under user://, so deploys never overwrite it. The defaults are the measured
-## starting point for a fresh install.
+## How the glasses' RGB camera and displays relate to the wearer's eyes. Planes are moved
+## into world space through camera_to_head(), and the eye cameras use eye_fov; these are
+## tuned in Luminex Arducam Calibrate. The stylus is drawn with its own settings instead
+## (StylusViewSettings). Saved on the Pi under user://, so deploys never overwrite it. The
+## defaults are the measured starting point for a fresh install.
 
 const SAVE_PATH := "user://glasses_calibration.json"
 

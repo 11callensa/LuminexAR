@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="GlassesAR"
-run/main_scene="uid://bp58to2cbkwqn"
+run/main_scene="res://Boot.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 

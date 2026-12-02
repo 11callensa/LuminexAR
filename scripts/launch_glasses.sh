@@ -2,7 +2,8 @@
 # Launch the GlassesAR app fullscreen on the glasses, inside the repo's .venv.
 # Run by the desktop icon (see install_desktop_launcher.sh). There is no terminal,
 # so output goes to logs/glasses.log; quit the app with Alt+F4.
-# --calibrate opens the glasses alignment panel first ("Luminex Calibrate" icon);
+# --arducam-calibrate opens Luminex Arducam Calibrate (stylus-free plane alignment) and
+# --stylus-view-calibrate opens Luminex Stylus View Calibrate instead;
 # any other arguments are passed on to Godot.
 #
 # Steps: find the glasses' display, switch them to stereo (they wake up in 2D),
@@ -67,8 +68,8 @@ echo "Glasses in stereo at desktop position $position"
 godot_args=()
 app_args=(--glasses-position="$position")
 for arg in "$@"; do
-	if [[ "$arg" == "--calibrate" ]]; then
-		app_args+=(--calibrate)
+	if [[ "$arg" == "--arducam-calibrate" || "$arg" == "--stylus-view-calibrate" ]]; then
+		app_args+=("$arg")
 	else
 		godot_args+=("$arg")
 	fi
