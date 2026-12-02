@@ -3,7 +3,8 @@ extends Node
 @export var stylus: Node3D
 @export var ray_color: Color = Color(0, 1, 0)
 @export var ray_length: float = 2.0
-@export var ray_thickness: float = 0.005
+## Radius in metres; kept thin because the eye cameras' narrow FOV magnifies it.
+@export var ray_thickness: float = 0.0015
 
 # Which local axis of Stylus points out through the tip.
 @export var forward_axis_local: Vector3 = Vector3(0, 0, -1)

@@ -54,9 +54,11 @@ numbers change with plug-in order.
 The glasses wake up in 2D and disconnect completely (display and USB) while asleep, so the
 launcher needs them worn and switches them to stereo itself.
 
-Planes and the stylus tip arrive relative to the RGB camera and are placed in the world via
+Planes and the stylus tip arrive relative to the RGB camera. Planes are placed in the world via
 `HeadAnchor.camera_to_world()` (head orientation + `GlassesCalibration`: eye FOV, camera
-angles, camera-to-eye offset). Luminex Calibrate saves it on the Pi to
+angles, camera-to-eye offset). The stylus uses head orientation plus the measured camera
+offset only (`stylus_controller.gd`), not the alignment calibration, which is tuned by eye
+for planes and displaced the stylus. Luminex Calibrate saves it on the Pi to
 `~/.local/share/godot/app_userdata/GlassesAR/glasses_calibration.json`; agreed values
 become the defaults in `glasses_calibration.gd`.
 
