@@ -3,8 +3,18 @@ extends Node
 @export var receiver: Node
 @export var stylus_ray: Node
 @export var head_anchor: Node3D
+## Fill opacity of the selected plane, dimmed so the drawing on it stands out.
+@export_range(0.0, 1.0, 0.05) var selected_fill_opacity: float = 0.15
+## How far the selected plane's colour is blended towards grey.
+@export_range(0.0, 1.0, 0.05) var selected_desaturation: float = 0.4
 
 const MAX_PLANES = 3
+
+const ARROW_LENGTH = 0.12
+const ARROW_SHAFT_RADIUS = 0.003
+const ARROW_HEAD_RADIUS = 0.012
+const ARROW_HEAD_LENGTH = 0.03
+const ARROW_SHAFT_LENGTH = ARROW_LENGTH - ARROW_HEAD_LENGTH
 
 var plane_meshes: Array[MeshInstance3D] = []
 var normal_lines: Array[MeshInstance3D] = []
@@ -18,6 +28,16 @@ var plane_colors: Array[Color] = [
 
 var arrow_material: StandardMaterial3D
 var outline_material: StandardMaterial3D
+var selected_outline_material: StandardMaterial3D
+var plane_materials: Array[StandardMaterial3D] = []
+
+# Arrow parts are created once per plane and only moved on updates; creating
+# nodes and meshes for every UDP message was a major per-frame cost.
+var arrow_shafts: Array[MeshInstance3D] = []
+var arrow_heads: Array[MeshInstance3D] = []
+
+# Outlines are only shown while hovered, so they are rebuilt lazily when shown.
+var outline_dirty: Array[bool] = [false, false, false]
 
 var cached_valid: Array[bool] = [false, false, false]
 var cached_centroid: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -49,10 +69,35 @@ func _ready():
 	outline_material.emission = Color(1, 1, 0)
 	outline_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
+	# The selected plane keeps a border in its own colour, so its edges stay clear
+	# without being confused with the yellow drawing lines.
+	selected_outline_material = StandardMaterial3D.new()
+	selected_outline_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	selected_outline_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var shaft_mesh = CylinderMesh.new()
+	shaft_mesh.top_radius = ARROW_SHAFT_RADIUS
+	shaft_mesh.bottom_radius = ARROW_SHAFT_RADIUS
+	shaft_mesh.height = ARROW_SHAFT_LENGTH
+
+	var head_mesh = CylinderMesh.new()
+	head_mesh.top_radius = 0.0
+	head_mesh.bottom_radius = ARROW_HEAD_RADIUS
+	head_mesh.height = ARROW_HEAD_LENGTH
+
 	for i in range(MAX_PLANES):
+		var plane_mat = StandardMaterial3D.new()
+		plane_mat.albedo_color = plane_colors[i]
+		plane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		plane_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		plane_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		plane_materials.append(plane_mat)
+
 		var plane_mi = MeshInstance3D.new()
 		plane_mi.name = "Plane_" + str(i)
 		plane_mi.visible = false
+		plane_mi.mesh = ArrayMesh.new()
+		plane_mi.material_override = plane_mat
 		add_child(plane_mi)
 		plane_meshes.append(plane_mi)
 
@@ -61,6 +106,18 @@ func _ready():
 		line_mi.visible = false
 		add_child(line_mi)
 		normal_lines.append(line_mi)
+
+		var shaft_mi = MeshInstance3D.new()
+		shaft_mi.mesh = shaft_mesh
+		shaft_mi.material_override = arrow_material
+		line_mi.add_child(shaft_mi)
+		arrow_shafts.append(shaft_mi)
+
+		var head_mi = MeshInstance3D.new()
+		head_mi.mesh = head_mesh
+		head_mi.material_override = arrow_material
+		line_mi.add_child(head_mi)
+		arrow_heads.append(head_mi)
 
 		var outline_mi = MeshInstance3D.new()
 		outline_mi.name = "Outline_" + str(i)
@@ -81,10 +138,12 @@ func _convert_point(x: float, y: float, z: float) -> Vector3:
 
 
 func _on_planes_received(planes: Array):
-	for i in range(MAX_PLANES):
-		if is_frozen[i]:
-			continue  # frozen planes never take new data again
+	# Once a plane is selected, all plane data is stale: CAPE is being stopped, and
+	# messages still in flight must not bring the other planes back.
+	if get_frozen_plane_index() != -1:
+		return
 
+	for i in range(MAX_PLANES):
 		if i < planes.size():
 			_update_plane(i, planes[i])
 		else:
@@ -125,6 +184,15 @@ func _update_plane(index: int, data: Dictionary):
 		-data["normal"][2]
 	).normalized()
 
+	# CAPE reports planes relative to the camera on the glasses; place them in the world
+	# using the head's current orientation, so they stay on the real surface as it turns.
+	if head_anchor:
+		var to_world: Transform3D = head_anchor.camera_to_world()
+		for c in range(corners.size()):
+			corners[c] = to_world * corners[c]
+		centroid = to_world * centroid
+		normal = (to_world.basis * normal).normalized()
+
 	var arbitrary = Vector3(1, 0, 0) if abs(normal.x) < 0.9 else Vector3(0, 1, 0)
 	var right = arbitrary.cross(normal).normalized()
 	var up_in_plane = normal.cross(right).normalized()
@@ -159,70 +227,40 @@ func _build_plane_visuals(index: int, corners: Array[Vector3], centroid: Vector3
 	st.generate_normals()
 
 	var plane_mi = plane_meshes[index]
-	plane_mi.mesh = st.commit()
-
-	var plane_mat := StandardMaterial3D.new()
-	plane_mat.albedo_color = plane_colors[index]
-	plane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	plane_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	plane_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	plane_mi.material_override = plane_mat
+	var mesh: ArrayMesh = plane_mi.mesh
+	mesh.clear_surfaces()
+	st.commit(mesh)
 
 	plane_mi.visible = true
 
-	_build_normal_arrow(index, centroid, normal)
-	_build_edge_outline(index, corners)
+	_place_normal_arrow(index, centroid, normal)
+	outline_dirty[index] = true
+	if edge_outlines[index].visible:
+		_build_edge_outline(index, corners)
 
 
-func _build_normal_arrow(index: int, centroid: Vector3, normal: Vector3):
-	var arrow_length = 0.12
-	var shaft_radius = 0.003
-	var head_radius = 0.012
-	var head_length = 0.03
-	var shaft_length = arrow_length - head_length
-
+func _place_normal_arrow(index: int, centroid: Vector3, normal: Vector3):
 	var arrow_up = normal
 	var arrow_arbitrary = Vector3(1, 0, 0) if abs(arrow_up.x) < 0.9 else Vector3(0, 1, 0)
 	var arrow_right = arrow_arbitrary.cross(arrow_up).normalized()
 	var arrow_forward = arrow_up.cross(arrow_right).normalized()
 	var arrow_basis = Basis(arrow_right, arrow_up, arrow_forward)
 
-	var line_mi = normal_lines[index]
-
-	for child in line_mi.get_children():
-		child.queue_free()
-
-	var shaft_mesh_instance = MeshInstance3D.new()
-	var shaft = CylinderMesh.new()
-	shaft.top_radius = shaft_radius
-	shaft.bottom_radius = shaft_radius
-	shaft.height = shaft_length
-	shaft_mesh_instance.mesh = shaft
-	shaft_mesh_instance.material_override = arrow_material
-	line_mi.add_child(shaft_mesh_instance)
-	shaft_mesh_instance.global_transform = Transform3D(
+	arrow_shafts[index].global_transform = Transform3D(
 		arrow_basis,
-		centroid + normal * (shaft_length / 2.0)
+		centroid + normal * (ARROW_SHAFT_LENGTH / 2.0)
+	)
+	arrow_heads[index].global_transform = Transform3D(
+		arrow_basis,
+		centroid + normal * (ARROW_SHAFT_LENGTH + ARROW_HEAD_LENGTH / 2.0)
 	)
 
-	var head_mesh_instance = MeshInstance3D.new()
-	var head = CylinderMesh.new()
-	head.top_radius = 0.0
-	head.bottom_radius = head_radius
-	head.height = head_length
-	head_mesh_instance.mesh = head
-	head_mesh_instance.material_override = arrow_material
-	line_mi.add_child(head_mesh_instance)
-	head_mesh_instance.global_transform = Transform3D(
-		arrow_basis,
-		centroid + normal * (shaft_length + head_length / 2.0)
-	)
-
-	line_mi.visible = true
+	normal_lines[index].visible = true
 
 
-func _build_edge_outline(index: int, corners: Array[Vector3]):
+func _build_edge_outline(index: int, corners: Array[Vector3], material: StandardMaterial3D = outline_material):
 	var outline_mi = edge_outlines[index]
+	outline_dirty[index] = false
 
 	for child in outline_mi.get_children():
 		child.queue_free()
@@ -254,7 +292,7 @@ func _build_edge_outline(index: int, corners: Array[Vector3]):
 		cylinder.bottom_radius = outline_thickness
 		cylinder.height = length
 		segment_mesh_instance.mesh = cylinder
-		segment_mesh_instance.material_override = outline_material
+		segment_mesh_instance.material_override = material
 
 		outline_mi.add_child(segment_mesh_instance)
 		segment_mesh_instance.global_transform = Transform3D(
@@ -301,9 +339,11 @@ func _update_hover_state():
 
 	for i in range(MAX_PLANES):
 		if is_frozen[i]:
-			edge_outlines[i].visible = false
-		else:
-			edge_outlines[i].visible = cached_valid[i] and i == hovered_index
+			continue  # the selected plane's border stays as built in _freeze_plane
+		var show_outline = cached_valid[i] and i == hovered_index
+		if show_outline and outline_dirty[i]:
+			_build_edge_outline(i, cached_corners_3d[i])
+		edge_outlines[i].visible = show_outline
 
 
 # Called externally (from GameManager) on mode button press.
@@ -332,6 +372,16 @@ func _freeze_plane(index: int):
 		cached_points_2d[index]
 	)
 
+	# Step back visually so the user can focus on drawing: dim the fill, drop the
+	# selection arrow, keep a border in the plane's own colour.
+	var base_color := plane_colors[index]
+	var muted := base_color.lerp(Color(0.5, 0.5, 0.5), selected_desaturation)
+	plane_materials[index].albedo_color = Color(muted, selected_fill_opacity)
+	normal_lines[index].visible = false
+	selected_outline_material.albedo_color = Color(base_color, 0.9)
+	_build_edge_outline(index, cached_corners_3d[index], selected_outline_material)
+	edge_outlines[index].visible = true
+
 	print("Plane ", index, " frozen")
 	
 	# clear every other slot — surface_visualiser is about to be killed,
@@ -349,6 +399,7 @@ func _freeze_plane(index: int):
 func reset_all_planes():
 	for i in range(MAX_PLANES):
 		is_frozen[i] = false
+		plane_materials[i].albedo_color = plane_colors[i]
 		cached_valid[i] = false
 		plane_meshes[i].visible = false
 		normal_lines[i].visible = false

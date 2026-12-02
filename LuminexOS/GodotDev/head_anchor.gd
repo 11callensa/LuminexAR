@@ -7,6 +7,15 @@ extends Node3D
 @export var ipd: float = 0.063
 @export var head_orientation_receiver: Node
 @export var ui_viewport: SubViewport
+## Opens a second window showing the left eye, for demos on a monitor. Off by default:
+## a second vsynced window can halve the frame rate on the glasses.
+@export var show_mirror_window: bool = false
+## Fraction of the 1920x1080 per-eye resolution the 3D scene is rendered at; the eye
+## textures are stretched back to full size. GPU cost scales with pixel count.
+@export_range(0.5, 1.0, 0.05) var eye_render_scale: float = 0.75
+
+## Camera-to-eye alignment and eye FOV; edited live by calibration mode.
+var calibration := GlassesCalibration.load_or_default()
 
 var head_calibration_offset := Quaternion.IDENTITY
 var head_tracking_enabled := false
@@ -20,13 +29,19 @@ func _ready():
 	left_viewport.world_3d = shared_world
 	right_viewport.world_3d = shared_world
 
+	var eye_size := Vector2i((Vector2(left_viewport.size) * eye_render_scale).round())
+	left_viewport.size = eye_size
+	right_viewport.size = eye_size
+
 	left_eye_camera.current = true
 	right_eye_camera.current = true
+	apply_calibration()
 
 	if head_orientation_receiver:
 		head_orientation_receiver.head_orientation_received.connect(_on_head_orientation_received)
 
-	_setup_mirror_window()
+	if show_mirror_window:
+		_setup_mirror_window()
 
 
 func _setup_mirror_window():
@@ -52,6 +67,20 @@ func _setup_mirror_window():
 	mirror_ui_rect.texture = ui_viewport.get_texture()
 
 	mirror_window.show()
+
+
+## Applies calibration changes that live on the cameras (the FOV); camera_to_world()
+## reads the rest on every call.
+func apply_calibration():
+	left_eye_camera.fov = calibration.eye_fov
+	right_eye_camera.fov = calibration.eye_fov
+
+
+## Transform from the RGB camera's frame (Godot axes) to world space, using the current
+## head orientation. Planes and the stylus tip arrive in the camera's frame; without
+## this they were placed as if the head still faced its calibrated direction.
+func camera_to_world() -> Transform3D:
+	return global_transform * calibration.camera_to_head()
 
 
 func _on_head_orientation_received(new_orientation: Quaternion):
@@ -100,4 +129,4 @@ func _process(_delta):
 	_debug_timer += _delta
 	if _debug_timer > 1.0:
 		_debug_timer = 0.0
-		print("HeadAnchor quat: ", quaternion, " tracking_enabled: ", head_tracking_enabled)
+		print("FPS: ", Engine.get_frames_per_second(), " HeadAnchor quat: ", quaternion, " tracking_enabled: ", head_tracking_enabled)
