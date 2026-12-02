@@ -1,13 +1,13 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://calibration_manager.gd" id="1_manager"]
+[ext_resource type="Script" path="res://arducam_calibration_manager.gd" id="1_manager"]
 [ext_resource type="Script" uid="uid://7ra7ybnyhdks" path="res://plane_udp_receiver.gd" id="2_planes"]
 [ext_resource type="Script" uid="uid://cm40b5l7406xb" path="res://plane_visualiser.gd" id="3_visualiser"]
 [ext_resource type="Script" uid="uid://deircrnwckx4w" path="res://head_orientation_receiver.gd" id="4_head_rx"]
 [ext_resource type="Script" uid="uid://bqvmdl8cmej32" path="res://head_anchor.gd" id="5_head_anchor"]
 [ext_resource type="Script" uid="uid://cwqk3gjpyv18k" path="res://eyes_container.gd" id="6_eyes"]
 
-[node name="Calibrate" type="Node"]
+[node name="ArducamCalibrate" type="Node"]
 
 [node name="Workspace" type="Node3D" parent="."]
 

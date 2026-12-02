@@ -1,7 +1,7 @@
 class_name Services
 
-## Starts and stops the Pi-side sensor services that both apps (Luminex Glasses and
-## Luminex Calibrate) rely on. Paths are relative to the repo root, because the exported
+## Starts and stops the Pi-side sensor services that the Luminex apps (Luminex Glasses and
+## the calibration apps) rely on. Paths are relative to the repo root, because the exported
 ## app runs from inside the repo checkout on the Pi.
 
 const PYTHON := ".venv/bin/python3"

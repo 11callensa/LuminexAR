@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Put two icons on the Pi desktop: "Luminex Glasses" runs scripts/launch_glasses.sh, and
-# "Luminex Calibrate" runs it with --calibrate: the stylus-free glasses alignment app.
+# Put the Luminex icons on the Pi desktop: "Luminex Glasses" runs scripts/launch_glasses.sh,
+# "Luminex Arducam Calibrate" runs it with --arducam-calibrate (stylus-free plane alignment)
+# and "Luminex Stylus View Calibrate" with --stylus-view-calibrate (stylus model and ray).
 # The .desktop files need absolute paths, so they are generated here rather than committed.
 set -euo pipefail
 
@@ -28,4 +29,7 @@ EOF
 
 mkdir -p "$DESKTOP_DIR"
 install_launcher luminex-glasses "Luminex Glasses" "Launch the GlassesAR app on the XREAL glasses" ""
-install_launcher luminex-calibrate "Luminex Calibrate" "Align the glasses with the real world (no stylus needed)" "--calibrate"
+install_launcher luminex-arducam-calibrate "Luminex Arducam Calibrate" "Align planes with the real world (no stylus needed)" "--arducam-calibrate"
+install_launcher luminex-stylus-view-calibrate "Luminex Stylus View Calibrate" "Size and position the stylus model and ray" "--stylus-view-calibrate"
+# Replaced by the two calibration icons above.
+rm -f "$DESKTOP_DIR/luminex-calibrate.desktop"

@@ -3,7 +3,7 @@ extends RefCounted
 
 ## How the glasses' RGB camera and displays relate to the wearer's eyes. Planes are moved
 ## into world space through camera_to_head(), and the eye cameras use eye_fov; these are
-## tuned in Luminex Calibrate. The stylus uses its own stylus_camera_offset, tuned live in
+## tuned in Luminex Arducam Calibrate. The stylus uses its own stylus_camera_offset, tuned live in
 ## Luminex Glasses. Saved on the Pi under user://, so deploys never overwrite it. The
 ## defaults are the measured starting point for a fresh install.
 

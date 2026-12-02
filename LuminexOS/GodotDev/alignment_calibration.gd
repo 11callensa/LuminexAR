@@ -1,7 +1,7 @@
 class_name AlignmentCalibration
 extends Node
 
-## The alignment panel of Luminex Calibrate. With live planes in view, the user tunes how
+## The alignment panel of Luminex Arducam Calibrate. With live planes in view, the user tunes how
 ## the camera lines up with their eyes until virtual surfaces sit on the real ones, then
 ## saves it for every later launch of either app. The panel stays open after saving so
 ## alignment can be re-checked and saved again.

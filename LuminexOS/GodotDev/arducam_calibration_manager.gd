@@ -1,6 +1,6 @@
 extends Node
 
-## Luminex Calibrate: a separate, stylus-free app for lining the glasses' virtual planes up
+## Luminex Arducam Calibrate: a separate, stylus-free app for lining the glasses' virtual planes up
 ## with real surfaces. Only head tracking and CAPE plane detection run; the stylus services
 ## are never started. The result is saved for both apps (see GlassesCalibration).
 ##   Space: set "straight ahead" (again at any time, e.g. after drift)
