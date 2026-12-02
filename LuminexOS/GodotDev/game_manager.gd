@@ -23,67 +23,16 @@ extends Node
 
 var _connected: bool = false
 
-## Launched as "Luminex Calibrate": plane selection starts with the alignment panel.
-var calibrate_mode: bool = OS.get_cmdline_user_args().has("--calibrate")
-var alignment: AlignmentCalibration
-
-var REPO_ROOT: String = Repo.root()
-var PYTHON_EXECUTABLE: String = REPO_ROOT.path_join(".venv/bin/python3")
-var STYLUS_SCRIPTS_DIR: String = REPO_ROOT.path_join("LuminexScripts/Stylus/")
-var HEAD_TRACKER_EXECUTABLE: String = REPO_ROOT.path_join("LuminexScripts/Head_Tracker/build/xrealAirHeadTracker")
-var CAPE_EXECUTABLE: String = REPO_ROOT.path_join("LuminexScripts/Depth_Camera/CAPE_depth/build/cape_tof")
-
-
 var stylus_receiver_pid: int = -1
 var stylus_tracker_pid: int = -1
 var cape_pid: int = -1
 var head_tracker_pid: int = -1
 
-func _launch_script(script_path: String) -> int:
-	var pid = OS.create_process(
-		PYTHON_EXECUTABLE,
-		[script_path],
-		false
-	)
-
-	if pid == -1:
-		print("Failed to launch ", script_path)
-	else:
-		print("Launched ", script_path, " (pid ", pid, ")")
-
-	return pid
-
-	
-func _launch_native_process(executable_path: String, args: PackedStringArray = []) -> int:
-
-	var pid = OS.create_process(executable_path, args, false)
-
-	if pid == -1:
-		print("Failed to launch ", executable_path)
-	else:
-		print("Launched ", executable_path, " (pid ", pid, ")")
-
-	return pid
-
-
-func _kill_process(pid: int, force: bool = true) -> void:
-	if pid == -1:
-		return
-
-	if force:
-		OS.execute("kill", ["-9", str(pid)])
-	else:
-		OS.execute("kill", ["-15", str(pid)])
-
-
 func _ready():
 	GlassesScreen.move_window_to_glasses(get_window())
 
-	stylus_receiver_pid = _launch_script(STYLUS_SCRIPTS_DIR + "stylus_receiver.py")
-	head_tracker_pid = _launch_native_process(
-		HEAD_TRACKER_EXECUTABLE,
-		[Protocol.host(), str(Protocol.port("head_orientation"))]
-	)
+	stylus_receiver_pid = Services.launch_stylus_receiver()
+	head_tracker_pid = Services.launch_head_tracker()
 
 	loading_panel.visible = true
 	loading_panel.modulate.a = 1.0
@@ -104,11 +53,6 @@ func _ready():
 
 
 func _on_state_received(rotation: Quaternion, wheel: int, wheel_click: bool, mode_button: bool):
-	# While aligning, the stylus controls belong to the calibration panel only.
-	if alignment and alignment.is_active():
-		alignment.handle_stylus(wheel, wheel_click, mode_button)
-		return
-
 	if mode_button and sensor_calibration_panel.visible:
 		if sensor_calibration_panel.is_ready_to_proceed():
 			sensor_calibration_panel.visible = false
@@ -157,31 +101,9 @@ func _on_stylus_connected():
 
 
 func _enter_plane_selection():
-	stylus_tracker_pid = _launch_script(STYLUS_SCRIPTS_DIR + "stylus_tracker.py")
-	cape_pid = _launch_native_process(
-		CAPE_EXECUTABLE,
-		["--headless", "--udp-host", Protocol.host(), "--udp-port", str(Protocol.port("planes"))]
-	)
+	stylus_tracker_pid = Services.launch_stylus_tracker()
+	cape_pid = Services.launch_cape()
 
-	if calibrate_mode and alignment == null:
-		_start_alignment()
-		return
-
-	_show_plane_selection()
-
-
-# Live planes and the stylus stay visible while the user lines them up with reality;
-# saving continues straight into normal plane selection.
-func _start_alignment():
-	alignment = AlignmentCalibration.new()
-	add_child(alignment)
-	alignment.saved.connect(_show_plane_selection)
-	alignment.start(head_anchor, loading_panel.get_parent())
-	stylus.visible = true
-	stylus_ray.set_ray_visible(false)
-
-
-func _show_plane_selection():
 	#stylus.visible = show_debug_stylus_in_plane_selection
 	stylus.visible = false
 	stylus_ray.set_ray_visible(true)
@@ -245,15 +167,10 @@ func _on_stylus_disconnected():
 	loading_panel.visible = true
 	loading_panel.modulate.a = 1.0
 
-	_kill_process(stylus_tracker_pid)
-	_kill_process(cape_pid, false)
+	Services.kill(stylus_tracker_pid)
+	Services.kill(cape_pid, false)
 	stylus_tracker_pid = -1
 	cape_pid = -1
-
-	# A reconnect restarts plane selection, and with it the alignment panel.
-	if alignment:
-		alignment.queue_free()
-		alignment = null
 
 	if stylus.has_method("reset_calibration"):
 		stylus.reset_calibration()
@@ -263,14 +180,14 @@ func _on_stylus_disconnected():
 		
 
 func _on_app_closing():
-	_kill_process(stylus_receiver_pid, false)
-	_kill_process(stylus_tracker_pid)
-	_kill_process(cape_pid, false)
-	_kill_process(head_tracker_pid)
+	Services.kill(stylus_receiver_pid, false)
+	Services.kill(stylus_tracker_pid)
+	Services.kill(cape_pid, false)
+	Services.kill(head_tracker_pid)
 	get_tree().quit()
 
 
 func _on_plane_frozen():
 	print("Plane frozen — stopping CAPE plane detection")
-	_kill_process(cape_pid, false)
+	Services.kill(cape_pid, false)
 	cape_pid = -1

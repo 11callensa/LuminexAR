@@ -56,9 +56,15 @@ launcher needs them worn and switches them to stereo itself.
 
 Planes and the stylus tip arrive relative to the RGB camera and are placed in the world via
 `HeadAnchor.camera_to_world()` (head orientation + `GlassesCalibration`: eye FOV, camera
-angles, camera-to-eye offset). Calibration mode saves it on the Pi to
+angles, camera-to-eye offset). Luminex Calibrate saves it on the Pi to
 `~/.local/share/godot/app_userdata/GlassesAR/glasses_calibration.json`; agreed values
 become the defaults in `glasses_calibration.gd`.
+
+One Godot project, two apps: `Boot.tscn` (the main scene) opens `Main.tscn` (Luminex
+Glasses, stylus-driven) or, with the `--calibrate` user argument, `Calibrate.tscn` (Luminex
+Calibrate: keyboard only, starts just head tracking and CAPE). Both share their scripts;
+services are started through `services.gd`. Release exports ignore scene paths on the
+command line, hence the boot scene.
 
 ## Target layout (not yet migrated — move nothing without approval)
 
@@ -90,7 +96,7 @@ source .venv/bin/activate
 LuminexOS/Pi/GlassesAR.sh   # run the app (needs the Pi's display); launches all services
 scripts/launch_glasses.sh   # wear the glasses first: switches them to stereo, runs the app
                             # fullscreen on them; logs to logs/glasses.log (quit: Alt+F4)
-scripts/launch_glasses.sh --calibrate   # same, opening the glasses alignment panel first
+scripts/launch_glasses.sh --calibrate   # Luminex Calibrate: stylus-free alignment app (keyboard)
 scripts/install_desktop_launcher.sh   # one-off: desktop icons for both of the above
 ```
 

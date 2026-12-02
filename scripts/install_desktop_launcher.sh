@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Put two icons on the Pi desktop: "Luminex Glasses" runs scripts/launch_glasses.sh, and
-# "Luminex Calibrate" runs it with --calibrate to align the glasses before plane selection.
+# "Luminex Calibrate" runs it with --calibrate: the stylus-free glasses alignment app.
 # The .desktop files need absolute paths, so they are generated here rather than committed.
 set -euo pipefail
 
@@ -28,4 +28,4 @@ EOF
 
 mkdir -p "$DESKTOP_DIR"
 install_launcher luminex-glasses "Luminex Glasses" "Launch the GlassesAR app on the XREAL glasses" ""
-install_launcher luminex-calibrate "Luminex Calibrate" "Align the glasses with the real world, then launch" "--calibrate"
+install_launcher luminex-calibrate "Luminex Calibrate" "Align the glasses with the real world (no stylus needed)" "--calibrate"

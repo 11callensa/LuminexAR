@@ -2,7 +2,7 @@
 # Launch the GlassesAR app fullscreen on the glasses, inside the repo's .venv.
 # Run by the desktop icon (see install_desktop_launcher.sh). There is no terminal,
 # so output goes to logs/glasses.log; quit the app with Alt+F4.
-# --calibrate opens the glasses alignment panel first ("Luminex Calibrate" icon);
+# --calibrate opens Luminex Calibrate instead, the stylus-free alignment app;
 # any other arguments are passed on to Godot.
 #
 # Steps: find the glasses' display, switch them to stereo (they wake up in 2D),

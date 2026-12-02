@@ -1,0 +1,129 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://calibration_manager.gd" id="1_manager"]
+[ext_resource type="Script" uid="uid://7ra7ybnyhdks" path="res://plane_udp_receiver.gd" id="2_planes"]
+[ext_resource type="Script" uid="uid://cm40b5l7406xb" path="res://plane_visualiser.gd" id="3_visualiser"]
+[ext_resource type="Script" uid="uid://deircrnwckx4w" path="res://head_orientation_receiver.gd" id="4_head_rx"]
+[ext_resource type="Script" uid="uid://bqvmdl8cmej32" path="res://head_anchor.gd" id="5_head_anchor"]
+[ext_resource type="Script" uid="uid://cwqk3gjpyv18k" path="res://eyes_container.gd" id="6_eyes"]
+
+[node name="Calibrate" type="Node"]
+
+[node name="Workspace" type="Node3D" parent="."]
+
+[node name="PlaneVisuals" type="Node3D" parent="Workspace"]
+script = ExtResource("2_planes")
+
+[node name="PlaneVisualiser" type="Node" parent="Workspace/PlaneVisuals" node_paths=PackedStringArray("receiver", "head_anchor")]
+script = ExtResource("3_visualiser")
+receiver = NodePath("..")
+head_anchor = NodePath("../../../HeadAnchor")
+
+[node name="HeadOrientationReceiver" type="Node" parent="Workspace"]
+script = ExtResource("4_head_rx")
+
+[node name="CalibrationManager" type="Node" parent="." node_paths=PackedStringArray("head_anchor", "ui_root")]
+script = ExtResource("1_manager")
+head_anchor = NodePath("../HeadAnchor")
+ui_root = NodePath("../UIViewPort/UI")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+
+[node name="HeadAnchor" type="Node3D" parent="." node_paths=PackedStringArray("left_eye_camera", "right_eye_camera", "left_viewport", "right_viewport", "head_orientation_receiver", "ui_viewport")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.3)
+script = ExtResource("5_head_anchor")
+left_eye_camera = NodePath("LeftEyeViewPort/LeftEyeCamera")
+right_eye_camera = NodePath("RightEyeViewport/RightEyeCamera")
+left_viewport = NodePath("LeftEyeViewPort")
+right_viewport = NodePath("RightEyeViewport")
+head_orientation_receiver = NodePath("../Workspace/HeadOrientationReceiver")
+ui_viewport = NodePath("../UIViewPort")
+
+[node name="LeftEyeViewPort" type="SubViewport" parent="HeadAnchor"]
+size = Vector2i(1920, 1080)
+
+[node name="LeftEyeCamera" type="Camera3D" parent="HeadAnchor/LeftEyeViewPort"]
+
+[node name="RightEyeViewport" type="SubViewport" parent="HeadAnchor"]
+size = Vector2i(1920, 1080)
+
+[node name="RightEyeCamera" type="Camera3D" parent="HeadAnchor/RightEyeViewport"]
+
+[node name="UIViewPort" type="SubViewport" parent="."]
+transparent_bg = true
+size = Vector2i(1920, 1080)
+
+[node name="UI" type="CanvasLayer" parent="UIViewPort"]
+
+[node name="StereoOutput" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="EyesContainer" type="HBoxContainer" parent="StereoOutput" node_paths=PackedStringArray("left_3d", "right_3d", "left_ui", "right_ui", "left_viewport", "right_viewport", "ui_viewport")]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 0
+script = ExtResource("6_eyes")
+left_3d = NodePath("LeftEyeSlot/LeftEye3D")
+right_3d = NodePath("RightEyeSlot/RightEye3D")
+left_ui = NodePath("LeftEyeSlot/LeftEyeUI")
+right_ui = NodePath("RightEyeSlot/RightEyeUI")
+left_viewport = NodePath("../../HeadAnchor/LeftEyeViewPort")
+right_viewport = NodePath("../../HeadAnchor/RightEyeViewport")
+ui_viewport = NodePath("../../UIViewPort")
+
+[node name="LeftEyeSlot" type="Control" parent="StereoOutput/EyesContainer"]
+custom_minimum_size = Vector2(1920, 1080)
+layout_mode = 2
+
+[node name="LeftEye3D" type="TextureRect" parent="StereoOutput/EyesContainer/LeftEyeSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+
+[node name="LeftEyeUI" type="TextureRect" parent="StereoOutput/EyesContainer/LeftEyeSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+
+[node name="RightEyeSlot" type="TextureRect" parent="StereoOutput/EyesContainer"]
+custom_minimum_size = Vector2(1920, 1080)
+layout_mode = 2
+
+[node name="RightEye3D" type="TextureRect" parent="StereoOutput/EyesContainer/RightEyeSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -1920.0
+offset_right = -1920.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1
+
+[node name="RightEyeUI" type="TextureRect" parent="StereoOutput/EyesContainer/RightEyeSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -1920.0
+offset_right = -1920.0
+grow_horizontal = 2
+grow_vertical = 2
+expand_mode = 1

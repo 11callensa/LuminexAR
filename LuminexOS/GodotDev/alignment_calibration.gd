@@ -1,11 +1,10 @@
 class_name AlignmentCalibration
 extends Node
 
-## Calibration mode ("Luminex Calibrate"). With live planes and the stylus in view, the
-## user tunes how the camera lines up with their eyes until virtual surfaces sit on the
-## real ones, then saves it for every later launch.
-##   Stylus:   scroll = adjust the highlighted setting, mode button = next setting,
-##             wheel click = save.
+## The alignment panel of Luminex Calibrate. With live planes in view, the user tunes how
+## the camera lines up with their eyes until virtual surfaces sit on the real ones, then
+## saves it for every later launch of either app. The panel stays open after saving so
+## alignment can be re-checked and saved again.
 ##   Keyboard: Up/Down = select, Left/Right = adjust (Shift = 10x), Enter = save.
 
 signal saved
@@ -23,6 +22,7 @@ const FONT_SIZE := 30
 const SELECTED_COLOR := Color(1, 0.85, 0.1)
 const NORMAL_COLOR := Color(1, 1, 1, 0.85)
 const SAVED_MESSAGE_SECONDS := 1.5
+const HINT := "↑/↓ choose   ·   ←/→ adjust (Shift ×10)   ·   Enter save   ·   Esc quit"
 
 var head_anchor: Node3D
 var _index := 0
@@ -40,16 +40,6 @@ func start(anchor: Node3D, ui_root: Node) -> void:
 
 func is_active() -> bool:
 	return _panel != null and _panel.visible
-
-
-func handle_stylus(wheel: int, wheel_click: bool, mode_button: bool) -> void:
-	if wheel != 0:
-		_adjust(wheel)
-	if mode_button:
-		_index = (_index + 1) % SETTINGS.size()
-		_refresh()
-	if wheel_click:
-		_save()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -86,9 +76,9 @@ func _save() -> void:
 		return
 	print("Alignment saved: ", _summary())
 	_hint.text = "Saved ✓"
-	await get_tree().create_timer(SAVED_MESSAGE_SECONDS).timeout
-	_panel.visible = false
 	saved.emit()
+	await get_tree().create_timer(SAVED_MESSAGE_SECONDS).timeout
+	_hint.text = HINT
 
 
 func _get_value(key: String) -> float:
@@ -142,7 +132,7 @@ func _build_panel(ui_root: Node) -> void:
 		var row := _make_label("")
 		box.add_child(row)
 		_rows.append(row)
-	_hint = _make_label("Scroll: adjust   ·   Mode button: next   ·   Click wheel: save")
+	_hint = _make_label(HINT)
 	box.add_child(_hint)
 
 	ui_root.add_child(_panel)
