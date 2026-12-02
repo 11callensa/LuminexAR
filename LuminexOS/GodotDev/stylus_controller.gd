@@ -5,31 +5,34 @@ signal calibrated
 @export var target_rest_euler_degrees: Vector3 = Vector3(0, 0, 0)
 ## Converts tracker positions, which are relative to the glasses' camera, into world space.
 @export var head_anchor: Node3D
-## Draws the 3D model smaller than the real stylus, scaled about the tip so the tip and
-## ray stay put. At real size the model mostly falls outside the glasses' narrow view.
-@export_range(0.1, 1.0, 0.05) var model_scale: float = 0.6
-## Where the model is shown, relative to the eyes (metres; x right, y up, z backwards),
-## while in preview: before plane detection the tip tracker is not running yet, so the
-## model is held in view to show the IMU orientation during the calibration screens.
-@export var preview_offset: Vector3 = Vector3(0.0, -0.03, -0.35)
 
 var calibration_offset := Quaternion.IDENTITY
 var is_calibrated := false
-## True until plane detection starts tip tracking (set by GameManager).
+## True until plane detection starts tip tracking (set by GameManager): the model is then
+## held in view at the settings' preview offset, showing the IMU orientation.
 var preview := true
+## Size, preview position and ray offset (see StylusViewSettings).
+var view := StylusViewSettings.shared()
+var _model_transforms := {}
 
 
 func _ready():
-	# The node's origin is the tip, so scaling the children's transforms (position too)
-	# shrinks the model towards the tip.
 	for child in get_children():
 		if child is Node3D:
-			child.transform = child.transform.scaled(Vector3.ONE * model_scale)
+			_model_transforms[child] = child.transform
+	apply_model_scale()
+
+
+## Re-applies view.model_scale. The node's origin is the tip, so scaling the children's
+## transforms (position too) shrinks the model towards the tip.
+func apply_model_scale():
+	for child in _model_transforms:
+		child.transform = _model_transforms[child].scaled(Vector3.ONE * view.model_scale)
 
 
 func _process(_delta):
 	if preview and head_anchor:
-		global_position = head_anchor.global_transform * preview_offset
+		global_position = head_anchor.global_transform * view.preview_offset
 
 
 # Restored — orientation is back to coming from the IMU via
@@ -104,8 +107,7 @@ func set_position_from_tracker(camera_position: Vector3):
 	if head_anchor:
 		# Head orientation plus the stylus's own camera offset, not the plane alignment
 		# calibration, which is tuned by eye for planes and displaced the stylus.
-		var offset: Vector3 = head_anchor.calibration.stylus_camera_offset
-		global_position = head_anchor.global_transform * (offset + camera_position)
+		global_position = head_anchor.global_transform * (view.ray_offset + camera_position)
 	else:
 		position = camera_position
 

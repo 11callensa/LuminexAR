@@ -3,8 +3,8 @@ extends RefCounted
 
 ## How the glasses' RGB camera and displays relate to the wearer's eyes. Planes are moved
 ## into world space through camera_to_head(), and the eye cameras use eye_fov; these are
-## tuned in Luminex Arducam Calibrate. The stylus uses its own stylus_camera_offset, tuned live in
-## Luminex Glasses. Saved on the Pi under user://, so deploys never overwrite it. The
+## tuned in Luminex Arducam Calibrate. The stylus is drawn with its own settings instead
+## (StylusViewSettings). Saved on the Pi under user://, so deploys never overwrite it. The
 ## defaults are the measured starting point for a fresh install.
 
 const SAVE_PATH := "user://glasses_calibration.json"
@@ -18,9 +18,6 @@ var roll: float = 0.0
 ## RGB camera position relative to the midpoint between the eyes, metres, in Godot axes
 ## (x right, y up, z backwards). Measured: centred, ~30 mm above, ~20 mm in front.
 var camera_offset := Vector3(0.0, 0.03, -0.02)
-## Camera position used for the stylus tip only (same axes). Separate from camera_offset,
-## which is tuned by eye for planes and displaced the stylus.
-var stylus_camera_offset := Vector3(0.0, 0.03, -0.02)
 
 
 ## Transform from the RGB camera's frame (Godot axes) to the head frame.
@@ -37,7 +34,6 @@ func save() -> bool:
 	file.store_string(JSON.stringify({
 		"eye_fov": eye_fov, "yaw": yaw, "pitch": pitch, "roll": roll,
 		"camera_offset": [camera_offset.x, camera_offset.y, camera_offset.z],
-		"stylus_camera_offset": [stylus_camera_offset.x, stylus_camera_offset.y, stylus_camera_offset.z],
 	}, "  "))
 	print("Calibration saved to ", ProjectSettings.globalize_path(SAVE_PATH))
 	return true
@@ -62,8 +58,5 @@ static func load_or_default() -> GlassesCalibration:
 	var offset: Array = data.get("camera_offset", [])
 	if offset.size() == 3:
 		calibration.camera_offset = Vector3(offset[0], offset[1], offset[2])
-	var stylus_offset: Array = data.get("stylus_camera_offset", [])
-	if stylus_offset.size() == 3:
-		calibration.stylus_camera_offset = Vector3(stylus_offset[0], stylus_offset[1], stylus_offset[2])
 	print("Loaded calibration from ", ProjectSettings.globalize_path(SAVE_PATH))
 	return calibration
