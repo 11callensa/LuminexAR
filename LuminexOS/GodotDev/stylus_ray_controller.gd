@@ -3,22 +3,21 @@ extends Node
 @export var stylus: Node3D
 @export var ray_color: Color = Color(0, 1, 0)
 @export var ray_length: float = 2.0
-@export var ray_thickness: float = 0.005
 
 # Which local axis of Stylus points out through the tip.
 @export var forward_axis_local: Vector3 = Vector3(0, 0, -1)
 
 var mesh_instance: MeshInstance3D
+var _cylinder: CylinderMesh
 
 func _ready():
 	mesh_instance = MeshInstance3D.new()
 	add_child(mesh_instance)
 
-	var cylinder := CylinderMesh.new()
-	cylinder.top_radius = ray_thickness
-	cylinder.bottom_radius = ray_thickness
-	cylinder.height = ray_length
-	mesh_instance.mesh = cylinder
+	_cylinder = CylinderMesh.new()
+	_cylinder.height = ray_length
+	mesh_instance.mesh = _cylinder
+	apply_thickness()
 
 	var material := StandardMaterial3D.new()
 	material.albedo_color = ray_color
@@ -49,6 +48,13 @@ func _process(_delta):
 	var midpoint = origin + direction * (ray_length / 2.0)
 
 	mesh_instance.global_transform = Transform3D(new_basis, midpoint)
+
+
+## Re-applies the ray thickness from StylusViewSettings.
+func apply_thickness():
+	var radius := StylusViewSettings.shared().ray_thickness
+	_cylinder.top_radius = radius
+	_cylinder.bottom_radius = radius
 
 
 func set_ray_visible(is_visible: bool):

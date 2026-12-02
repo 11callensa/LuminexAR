@@ -49,8 +49,28 @@ Host, ports and message formats are defined once in `shared/` (`protocol.json`, 
 | 5008 | `head_orientation`     | `Head_Tracker/build/xrealAirHeadTracker`  | JSON `HEAD_ORIENTATION`     |
 
 Note: the ToF camera is mounted upside down and sits 14.5 mm above the RGB camera.
+Cameras are found by identity (`shared/cameras.json`), never by `/dev/videoN`, whose
+numbers change with plug-in order.
 The glasses wake up in 2D and disconnect completely (display and USB) while asleep, so the
 launcher needs them worn and switches them to stereo itself.
+
+Planes and the stylus tip arrive relative to the RGB camera. Planes are placed in the world via
+`HeadAnchor.camera_to_world()` (head orientation + `GlassesCalibration`: eye FOV, camera
+angles, camera-to-eye offset). The stylus uses head orientation plus the measured camera
+offset from `StylusViewSettings` (`user://stylus_view.json`: model size and preview position,
+ray offset and thickness), not the alignment calibration, which is tuned by eye for planes and
+displaced the stylus. Luminex Arducam Calibrate saves it on the Pi to
+`~/.local/share/godot/app_userdata/GlassesAR/glasses_calibration.json`; agreed values
+become the defaults in `glasses_calibration.gd`.
+
+One Godot project, two apps: `Boot.tscn` (the main scene) opens `Main.tscn` (Luminex
+Glasses, stylus-driven) or, with the `--arducam-calibrate` user argument,
+`ArducamCalibrate.tscn` (Luminex Arducam Calibrate: keyboard only, starts just head tracking
+and CAPE). Luminex Stylus View Calibrate (`--stylus-view-calibrate`) runs `Main.tscn` in a mode
+where the start-up screens tune the stylus model and a mock plane (no CAPE) replaces plane
+detection for tuning the ray. All share their scripts;
+services are started through `services.gd`. Release exports ignore scene paths on the
+command line, hence the boot scene.
 
 ## Target layout (not yet migrated — move nothing without approval)
 
@@ -82,11 +102,14 @@ source .venv/bin/activate
 LuminexOS/Pi/GlassesAR.sh   # run the app (needs the Pi's display); launches all services
 scripts/launch_glasses.sh   # wear the glasses first: switches them to stereo, runs the app
                             # fullscreen on them; logs to logs/glasses.log (quit: Alt+F4)
-scripts/install_desktop_launcher.sh   # one-off: desktop icon that runs launch_glasses.sh
+scripts/launch_glasses.sh --arducam-calibrate   # Luminex Arducam Calibrate: stylus-free plane alignment
+scripts/launch_glasses.sh --stylus-view-calibrate   # Luminex Stylus View Calibrate: stylus model and ray
+scripts/install_desktop_launcher.sh   # one-off: desktop icons for both of the above
 ```
 
 Standalone, for debugging: `xrealAirHeadTracker [host] [port]`, `xrealAirDisplayMode [3d|2d]` and
-`cape_tof --help` (flags include `--headless`, `--udp-host`, `--udp-port`, `--range`).
+`cape_tof --help` (flags include `--headless`, `--udp-host`, `--udp-port`, `--range`,
+`--camera-index`).
 
 **Mac:** edit `LuminexOS/GodotDev` in Godot 4.7. `scripts/deploy.sh` exports it with the
 "Linux" preset (to `LuminexOS/Pi/GlassesAR.arm64`). The Arduino sketch is flashed with the Arduino IDE.

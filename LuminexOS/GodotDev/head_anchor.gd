@@ -14,6 +14,9 @@ extends Node3D
 ## textures are stretched back to full size. GPU cost scales with pixel count.
 @export_range(0.5, 1.0, 0.05) var eye_render_scale: float = 0.75
 
+## Camera-to-eye alignment and eye FOV; edited live by calibration mode.
+var calibration := GlassesCalibration.load_or_default()
+
 var head_calibration_offset := Quaternion.IDENTITY
 var head_tracking_enabled := false
 var last_raw_orientation := Quaternion.IDENTITY
@@ -32,6 +35,7 @@ func _ready():
 
 	left_eye_camera.current = true
 	right_eye_camera.current = true
+	apply_calibration()
 
 	if head_orientation_receiver:
 		head_orientation_receiver.head_orientation_received.connect(_on_head_orientation_received)
@@ -63,6 +67,20 @@ func _setup_mirror_window():
 	mirror_ui_rect.texture = ui_viewport.get_texture()
 
 	mirror_window.show()
+
+
+## Applies calibration changes that live on the cameras (the FOV); camera_to_world()
+## reads the rest on every call.
+func apply_calibration():
+	left_eye_camera.fov = calibration.eye_fov
+	right_eye_camera.fov = calibration.eye_fov
+
+
+## Transform from the RGB camera's frame (Godot axes) to world space, using the current
+## head orientation. Planes and the stylus tip arrive in the camera's frame; without
+## this they were placed as if the head still faced its calibrated direction.
+func camera_to_world() -> Transform3D:
+	return global_transform * calibration.camera_to_head()
 
 
 func _on_head_orientation_received(new_orientation: Quaternion):
