@@ -24,6 +24,13 @@ extends Node
 
 var _connected: bool = false
 
+## Launched as Luminex Stylus View Calibrate: the same start-up screens, with the stylus
+## model's size and position tunable, then a mock plane (no depth camera) for tuning the ray.
+var stylus_view_mode: bool = OS.get_cmdline_user_args().has("--stylus-view-calibrate")
+var model_tuner: StylusModelTuner
+var mock_plane: MockPlane
+var ray_tuner: RayTuner
+
 var stylus_receiver_pid: int = -1
 var stylus_tracker_pid: int = -1
 var cape_pid: int = -1
@@ -51,6 +58,9 @@ func _ready():
 	workspace.visible = false
 
 	get_tree().root.close_requested.connect(_on_app_closing)
+
+	if stylus_view_mode:
+		_start_model_tuning()
 
 
 func _on_state_received(rotation: Quaternion, wheel: int, wheel_click: bool, mode_button: bool):
@@ -95,6 +105,8 @@ func _on_stylus_connected():
 	workspace.visible = true
 	stylus.visible = true
 	stylus.preview = true
+	if model_tuner:
+		model_tuner.set_active(true)
 
 	if calibration_enabled:
 		sensor_calibration_panel.visible = true
@@ -104,15 +116,39 @@ func _on_stylus_connected():
 
 func _enter_plane_selection():
 	stylus_tracker_pid = Services.launch_stylus_tracker()
-	cape_pid = Services.launch_cape()
 
 	stylus.preview = false
 	stylus.visible = show_debug_stylus_in_plane_selection
 	stylus_ray.set_ray_visible(true)
 
+	if stylus_view_mode:
+		_enter_mock_plane_scene()
+		return
+
+	cape_pid = Services.launch_cape()
 	plane_selection_panel.visible = true
 	plane_selection_panel.modulate.a = 0.0
 	await _fade_control(plane_selection_panel, 0.0, 1.0)
+
+
+func _start_model_tuning():
+	model_tuner = StylusModelTuner.new()
+	add_child(model_tuner)
+	model_tuner.setup(stylus, loading_panel.get_parent())
+	model_tuner.set_active(false)  # shown once the stylus connects
+
+
+# Stands in for plane detection without the depth camera: a fixed panel in front of the
+# user, and ray tuning instead of plane selection.
+func _enter_mock_plane_scene():
+	model_tuner.queue_free()
+	model_tuner = null
+	mock_plane = MockPlane.new()
+	workspace.add_child(mock_plane)
+	mock_plane.setup(head_anchor, stylus_ray)
+	ray_tuner = RayTuner.new()
+	add_child(ray_tuner)
+	ray_tuner.setup(stylus_ray, loading_panel.get_parent())
 
 
 func _on_calibrated():
@@ -173,6 +209,15 @@ func _on_stylus_disconnected():
 	Services.kill(cape_pid, false)
 	stylus_tracker_pid = -1
 	cape_pid = -1
+
+	# A reconnect starts the stylus view screens over.
+	if stylus_view_mode:
+		for node in [mock_plane, ray_tuner, model_tuner]:
+			if is_instance_valid(node):
+				node.queue_free()
+		mock_plane = null
+		ray_tuner = null
+		_start_model_tuning()
 
 	if stylus.has_method("reset_calibration"):
 		stylus.reset_calibration()
