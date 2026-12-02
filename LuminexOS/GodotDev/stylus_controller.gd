@@ -5,9 +5,20 @@ signal calibrated
 @export var target_rest_euler_degrees: Vector3 = Vector3(0, 0, 0)
 ## Converts tracker positions, which are relative to the glasses' camera, into world space.
 @export var head_anchor: Node3D
+## Draws the 3D model smaller than the real stylus, scaled about the tip so the tip and
+## ray stay put. At real size the model mostly falls outside the glasses' narrow view.
+@export_range(0.1, 1.0, 0.05) var model_scale: float = 0.5
 
 var calibration_offset := Quaternion.IDENTITY
 var is_calibrated := false
+
+
+func _ready():
+	# The node's origin is the tip, so scaling the children's transforms (position too)
+	# shrinks the model towards the tip.
+	for child in get_children():
+		if child is Node3D:
+			child.transform = child.transform.scaled(Vector3.ONE * model_scale)
 
 
 # Restored — orientation is back to coming from the IMU via

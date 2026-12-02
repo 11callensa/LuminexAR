@@ -108,8 +108,7 @@ func _enter_plane_selection():
 	stylus_tracker_pid = Services.launch_stylus_tracker()
 	cape_pid = Services.launch_cape()
 
-	#stylus.visible = show_debug_stylus_in_plane_selection
-	stylus.visible = false
+	stylus.visible = show_debug_stylus_in_plane_selection
 	stylus_ray.set_ray_visible(true)
 
 	plane_selection_panel.visible = true
