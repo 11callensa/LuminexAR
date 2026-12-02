@@ -123,9 +123,14 @@ There is no Mac-side Python environment yet (TODO).
 ## Git & deployment
 
 - **The Mac is the single source of truth.** Never edit code on the Pi; it is a run target.
-- **Branches:** `staging` is the default working branch. New work goes on feature branches;
-  use git worktrees for parallel work. `main` and `staging` have diverged (each has
-  commits the other lacks) — reconcile only when asked.
+- **Branches:** `staging` is the default working branch; `main` is the last stable release.
+  New work goes on a feature branch off `staging`, merged back by pull request (merge
+  commit, not squash); `staging` is promoted to `main` by pull request when stable, then
+  fast-forwarded to match. Changes flow one way only: feature → `staging` → `main`; never
+  commit to `main` directly. Long-running camera work lives on `feature/realsense-r200`
+  (merge `staging` into it to keep it current). Use git worktrees for parallel work.
+- **Model files** are ignored, not tracked. Switching between branches where they are and
+  are not tracked deletes local copies, so keep backups outside the repo.
 - **Deploying:** push, then run `scripts/deploy.sh` on the Mac (`--build` when Head_Tracker
   or CAPE_depth code changed). It refuses unpushed commits or a dirty Pi checkout, exports
   the app, puts the Pi on the Mac's current branch via `git pull`, rsyncs the app over and
