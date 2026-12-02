@@ -16,7 +16,8 @@ extends Node
 @export var stylus_ray: Node
 
 @export var calibration_enabled: bool = false
-@export var show_debug_stylus_in_plane_selection: bool = true
+## Plane detection normally shows only the ray; tick to also draw the stylus model.
+@export var show_debug_stylus_in_plane_selection: bool = false
 
 @export var fade_duration: float = 0.01
 @export var calibration_hold_time: float = 1.0
@@ -97,6 +98,7 @@ func _on_stylus_connected():
 	loading_panel.visible = false
 	workspace.visible = true
 	stylus.visible = true
+	stylus.preview = true
 
 	if calibration_enabled:
 		sensor_calibration_panel.visible = true
@@ -108,6 +110,7 @@ func _enter_plane_selection():
 	stylus_tracker_pid = Services.launch_stylus_tracker()
 	cape_pid = Services.launch_cape()
 
+	stylus.preview = false
 	stylus.visible = show_debug_stylus_in_plane_selection
 	stylus_ray.set_ray_visible(true)
 
