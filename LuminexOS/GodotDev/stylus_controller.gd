@@ -5,11 +5,6 @@ signal calibrated
 @export var target_rest_euler_degrees: Vector3 = Vector3(0, 0, 0)
 ## Converts tracker positions, which are relative to the glasses' camera, into world space.
 @export var head_anchor: Node3D
-## Where the RGB camera sits relative to the midpoint between the eyes (metres; x right,
-## y up, z backwards), as physically measured. The stylus deliberately does not use the
-## glasses alignment calibration: those values are tuned by eye for the planes and moved
-## the stylus well away from the real one (about 20 cm upwards).
-@export var camera_offset: Vector3 = Vector3(0.0, 0.03, -0.02)
 
 var calibration_offset := Quaternion.IDENTITY
 var is_calibrated := false
@@ -83,8 +78,10 @@ func reset_calibration():
 
 func set_position_from_tracker(camera_position: Vector3):
 	if head_anchor:
-		# Head orientation only, so the stylus stays put as the head turns.
-		global_position = head_anchor.global_transform * (camera_offset + camera_position)
+		# Head orientation plus the stylus's own camera offset, not the plane alignment
+		# calibration, which is tuned by eye for planes and displaced the stylus.
+		var offset: Vector3 = head_anchor.calibration.stylus_camera_offset
+		global_position = head_anchor.global_transform * (offset + camera_position)
 	else:
 		position = camera_position
 

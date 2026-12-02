@@ -51,6 +51,10 @@ func _ready():
 
 	get_tree().root.close_requested.connect(_on_app_closing)
 
+	var stylus_tuner := StylusOffsetTuner.new()
+	add_child(stylus_tuner)
+	stylus_tuner.setup(head_anchor, loading_panel.get_parent())
+
 
 func _on_state_received(rotation: Quaternion, wheel: int, wheel_click: bool, mode_button: bool):
 	if mode_button and sensor_calibration_panel.visible:
