@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Put the Luminex icons on the Pi desktop: "Luminex Glasses" runs scripts/launch_glasses.sh,
-# "Luminex Arducam Calibrate" runs it with --arducam-calibrate (stylus-free plane alignment)
-# and "Luminex Stylus View Calibrate" with --stylus-view-calibrate (stylus model and ray).
+# the camera calibration app runs it with --camera-calibrate (stylus-free plane alignment,
+# named after the branch's camera, e.g. "Luminex RealSense Calibrate") and "Luminex Stylus
+# View Calibrate" with --stylus-view-calibrate (stylus model and ray). Re-run it after
+# switching to a branch with a different camera.
 # The .desktop files need absolute paths, so they are generated here rather than committed.
 set -euo pipefail
 
@@ -27,9 +29,16 @@ EOF
 	echo "Installed $desktop_file"
 }
 
+# The camera this branch uses (shared/cameras.json), for the calibration app's name.
+CAMERA="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("depth_camera", "arducam"))' "$REPO_DIR/shared/cameras.json")"
+case "$CAMERA" in
+	r200) CAMERA_NAME="RealSense" ;;
+	*) CAMERA_NAME="Arducam" ;;
+esac
+
 mkdir -p "$DESKTOP_DIR"
 install_launcher luminex-glasses "Luminex Glasses" "Launch the GlassesAR app on the XREAL glasses" ""
-install_launcher luminex-arducam-calibrate "Luminex Arducam Calibrate" "Align planes with the real world (no stylus needed)" "--arducam-calibrate"
+install_launcher luminex-camera-calibrate "Luminex $CAMERA_NAME Calibrate" "Align planes with the real world (no stylus needed)" "--camera-calibrate"
 install_launcher luminex-stylus-view-calibrate "Luminex Stylus View Calibrate" "Size and position the stylus model and ray" "--stylus-view-calibrate"
-# Replaced by the two calibration icons above.
-rm -f "$DESKTOP_DIR/luminex-calibrate.desktop"
+# Earlier names of the camera calibration icon.
+rm -f "$DESKTOP_DIR/luminex-calibrate.desktop" "$DESKTOP_DIR/luminex-arducam-calibrate.desktop"

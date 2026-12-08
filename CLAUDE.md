@@ -50,23 +50,31 @@ Host, ports and message formats are defined once in `shared/` (`protocol.json`, 
 
 Note: the ToF camera is mounted upside down and sits 14.5 mm above the RGB camera.
 Cameras are found by identity (`shared/cameras.json`), never by `/dev/videoN`, whose
-numbers change with plug-in order.
+numbers change with plug-in order. `shared/cameras.json`'s `depth_camera` picks the camera
+setup: `arducam` (Arducam ToF + 8MP USB RGB) or `r200` (Intel RealSense R200, on
+`feature/realsense-r200`; also mounted upside down). It decides CAPE's `--camera`, the
+stylus tracker's camera and intrinsics, and which calibration files are used.
 The glasses wake up in 2D and disconnect completely (display and USB) while asleep, so the
 launcher needs them worn and switches them to stereo itself.
 
 Planes and the stylus tip arrive relative to the RGB camera. Planes are placed in the world via
 `HeadAnchor.camera_to_world()` (head orientation + `GlassesCalibration`: eye FOV, camera
 angles, camera-to-eye offset). The stylus uses head orientation plus the measured camera
-offset from `StylusViewSettings` (`user://stylus_view.json`: model size and preview position,
+offset from `StylusViewSettings` (`stylus_view.json`: model size and preview position,
 ray offset and thickness), not the alignment calibration, which is tuned by eye for planes and
-displaced the stylus. Luminex Arducam Calibrate saves it on the Pi to
-`~/.local/share/godot/app_userdata/GlassesAR/glasses_calibration.json`; agreed values
-become the defaults in `glasses_calibration.gd`.
+displaced the stylus. Luminex Camera Calibrate saves the alignment on the Pi in
+`~/.local/share/godot/app_userdata/GlassesAR/`. Each camera has its own files
+(`glasses_calibration.json`/`stylus_view.json` for the Arducam, `*_r200.json` for the R200),
+so switching branches never overwrites the other camera's; agreed values become the
+defaults in `glasses_calibration.gd`. Accurate mm dimensions depend on the camera's
+intrinsics: the R200's factory calibration (`LuminexScripts/RealSense_R200/
+r200_calibration_<serial>.json`) is used by both CAPE and the stylus tracker.
 
 One Godot project, two apps: `Boot.tscn` (the main scene) opens `Main.tscn` (Luminex
-Glasses, stylus-driven) or, with the `--arducam-calibrate` user argument,
-`ArducamCalibrate.tscn` (Luminex Arducam Calibrate: keyboard only, starts just head tracking
-and CAPE). Luminex Stylus View Calibrate (`--stylus-view-calibrate`) runs `Main.tscn` in a mode
+Glasses, stylus-driven) or, with the `--camera-calibrate` user argument,
+`CameraCalibrate.tscn` (Luminex Camera Calibrate, shown as "Luminex RealSense Calibrate" or
+"Luminex Arducam Calibrate": keyboard only, starts just head tracking and CAPE; on the R200 it
+also sets the depth range, restarting CAPE). Luminex Stylus View Calibrate (`--stylus-view-calibrate`) runs `Main.tscn` in a mode
 where the start-up screens tune the stylus model and a mock plane (no CAPE) replaces plane
 detection for tuning the ray. All share their scripts;
 services are started through `services.gd`. Release exports ignore scene paths on the
@@ -102,7 +110,7 @@ source .venv/bin/activate
 LuminexOS/Pi/GlassesAR.sh   # run the app (needs the Pi's display); launches all services
 scripts/launch_glasses.sh   # wear the glasses first: switches them to stereo, runs the app
                             # fullscreen on them; logs to logs/glasses.log (quit: Alt+F4)
-scripts/launch_glasses.sh --arducam-calibrate   # Luminex Arducam Calibrate: stylus-free plane alignment
+scripts/launch_glasses.sh --camera-calibrate   # Luminex <camera> Calibrate: stylus-free plane alignment
 scripts/launch_glasses.sh --stylus-view-calibrate   # Luminex Stylus View Calibrate: stylus model and ray
 scripts/install_desktop_launcher.sh   # one-off: desktop icons for both of the above
 ```

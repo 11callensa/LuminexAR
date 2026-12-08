@@ -1,15 +1,17 @@
 class_name AlignmentCalibration
 extends Node
 
-## The alignment panel of Luminex Arducam Calibrate. With live planes in view, the user tunes how
-## the camera lines up with their eyes until virtual surfaces sit on the real ones, then
-## saves it for every later launch of either app. The panel stays open after saving so
-## alignment can be re-checked and saved again.
+## The alignment panel of Luminex Camera Calibrate (named after the branch's camera). With
+## live planes in view, the user tunes how the camera lines up with their eyes until virtual
+## surfaces sit on the real ones, then saves it for every later launch. The panel stays open
+## after saving so alignment can be re-checked and saved again.
 ##   Keyboard: Up/Down = select, Left/Right = adjust (Shift = 10x), Enter = save.
 
 signal saved
+## The R200's depth range changed; CAPE has to restart to apply it.
+signal depth_range_changed(disparity_shift: int)
 
-const SETTINGS := [
+const BASE_SETTINGS := [
 	{"label": "Zoom (FOV)", "key": "eye_fov", "step": 0.1, "unit": "°", "min": 10.0, "max": 90.0},
 	{"label": "Horizontal angle", "key": "yaw", "step": 0.1, "unit": "°", "min": -30.0, "max": 30.0},
 	{"label": "Vertical angle", "key": "pitch", "step": 0.1, "unit": "°", "min": -30.0, "max": 30.0},
@@ -18,6 +20,10 @@ const SETTINGS := [
 	{"label": "Camera offset Y (up)", "key": "offset_y", "step": 0.001, "unit": "mm", "min": -0.2, "max": 0.2},
 	{"label": "Camera offset Z (back)", "key": "offset_z", "step": 0.001, "unit": "mm", "min": -0.2, "max": 0.2},
 ]
+## R200 only: its stereo depth window. Kept at 0 until a measured sweep confirms distances
+## stay accurate at other values.
+const DEPTH_RANGE_SETTING := {"label": "Depth range (disparity shift)", "key": "disparity_shift", "step": 1.0,
+	"unit": "", "min": 0.0, "max": 128.0}
 const FONT_SIZE := 30
 const SELECTED_COLOR := Color(1, 0.85, 0.1)
 const NORMAL_COLOR := Color(1, 1, 1, 0.85)
@@ -25,6 +31,7 @@ const SAVED_MESSAGE_SECONDS := 1.5
 const HINT := "↑/↓ choose   ·   ←/→ adjust (Shift ×10)   ·   Enter save   ·   Esc quit"
 
 var head_anchor: Node3D
+var settings: Array = []
 var _index := 0
 var _panel: PanelContainer
 var _rows: Array[Label] = []
@@ -34,6 +41,7 @@ var _hint: Label
 ## Shows the panel on the head-locked UI layer and starts taking input.
 func start(anchor: Node3D, ui_root: Node) -> void:
 	head_anchor = anchor
+	settings = BASE_SETTINGS + ([DEPTH_RANGE_SETTING] if Cameras.is_r200() else [])
 	_build_panel(ui_root)
 	_refresh()
 
@@ -48,10 +56,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var ticks := 10 if event.shift_pressed else 1
 	match event.physical_keycode:
 		KEY_UP:
-			_index = posmod(_index - 1, SETTINGS.size())
+			_index = posmod(_index - 1, settings.size())
 			_refresh()
 		KEY_DOWN:
-			_index = (_index + 1) % SETTINGS.size()
+			_index = (_index + 1) % settings.size()
 			_refresh()
 		KEY_LEFT:
 			_adjust(-ticks)
@@ -62,12 +70,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func _adjust(ticks: int) -> void:
-	var setting: Dictionary = SETTINGS[_index]
-	var value: float = _get_value(setting["key"]) + ticks * setting["step"]
+	var setting: Dictionary = settings[_index]
+	var before := _get_value(setting["key"])
+	var value: float = before + ticks * setting["step"]
 	value = clampf(snappedf(value, setting["step"]), setting["min"], setting["max"])
 	_set_value(setting["key"], value)
 	head_anchor.apply_calibration()
 	_refresh()
+	if setting["key"] == "disparity_shift" and value != before:
+		depth_range_changed.emit(int(value))
 
 
 func _save() -> void:
@@ -96,6 +107,7 @@ func _set_value(key: String, value: float) -> void:
 		"offset_x": calibration.camera_offset.x = value
 		"offset_y": calibration.camera_offset.y = value
 		"offset_z": calibration.camera_offset.z = value
+		"disparity_shift": calibration.disparity_shift = int(value)
 		_: calibration.set(key, value)
 
 
@@ -103,20 +115,22 @@ func _format(setting: Dictionary) -> String:
 	var value := _get_value(setting["key"])
 	if setting["unit"] == "mm":
 		return "%d mm" % roundi(value * 1000.0)
+	if setting["unit"] == "":
+		return "%d" % int(value)
 	return "%.1f°" % value
 
 
 func _summary() -> String:
 	var parts := PackedStringArray()
-	for setting in SETTINGS:
+	for setting in settings:
 		parts.append("%s %s" % [setting["label"], _format(setting)])
 	return ", ".join(parts)
 
 
 func _refresh() -> void:
-	for i in SETTINGS.size():
+	for i in settings.size():
 		var selected := i == _index
-		_rows[i].text = ("▶ " if selected else "   ") + "%s   %s" % [SETTINGS[i]["label"], _format(SETTINGS[i])]
+		_rows[i].text = ("▶ " if selected else "   ") + "%s   %s" % [settings[i]["label"], _format(settings[i])]
 		_rows[i].add_theme_color_override("font_color", SELECTED_COLOR if selected else NORMAL_COLOR)
 
 
@@ -126,9 +140,9 @@ func _build_panel(ui_root: Node) -> void:
 	var box := VBoxContainer.new()
 	_panel.add_child(box)
 
-	var title := _make_label("Glasses alignment — line the planes up with the real surfaces")
+	var title := _make_label("%s alignment — line the planes up with the real surfaces" % Cameras.display_name())
 	box.add_child(title)
-	for i in SETTINGS.size():
+	for i in settings.size():
 		var row := _make_label("")
 		box.add_child(row)
 		_rows.append(row)
