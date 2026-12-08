@@ -81,8 +81,11 @@ find_package(OpenCV REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(ArducamDepthCamera REQUIRED)
 
+# The depth cameras are behind DepthSource (depth_source.h); --camera picks one at run time.
 add_executable(cape_tof
   cape_tof.cpp
+  arducam_source.cpp
+  r200_source.cpp
   ${_patched}/CAPE.cpp
   ${_patched}/PlaneSeg.cpp
   ${_patched}/CylinderSeg.cpp

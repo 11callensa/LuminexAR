@@ -1,8 +1,8 @@
 /*
  * cape_tof.cpp
  *
- * Live flat-surface detection for the Arducam ToF camera on a Raspberry Pi,
- * using CAPE (Proenca & Gao, IROS 2018, https://github.com/pedropro/CAPE).
+ * Live flat-surface detection for a depth camera on a Raspberry Pi (Arducam ToF, or
+ * Intel RealSense R200 with --camera r200; see depth_source.h), using CAPE (Proenca & Gao, IROS 2018, https://github.com/pedropro/CAPE).
  * No neural networks: CAPE fits planes to small grid cells of the depth image
  * and merges neighbouring cells with matching plane equations.
  *
@@ -14,8 +14,9 @@
  *
  * UDP output (default 127.0.0.1:5007, same format as the old surface_visualiser.py):
  *   {"planes":[{"id":3,"centroid":[x,y,z],"normal":[nx,ny,nz],"corners_flat":[x1,y1,z1,...]}]}
- *   Coordinates are in the RGB camera's frame (ToF offset applied), in metres
- *   by default (--units mm for millimetres). x right, y down, z forward.
+ *   Coordinates are in the colour camera's frame used for stylus tracking (the depth
+ *   camera's transform to it applied), in metres by default (--units mm for millimetres).
+ *   x right, y down, z forward, as seen after the upside-down rotation.
  *   Normals face the camera. Corners lie exactly on the fitted plane.
  *   One message is sent every frame, with an empty list when nothing is found.
  *
@@ -27,7 +28,7 @@
  * Run from Godot with --headless (no windows), plus any tuned settings.
  */
 
-#include "ArducamTOFCamera.hpp"
+#include "depth_source.h"
 
 #include <opencv2/core.hpp>
 #include <opencv2/highgui.hpp>
@@ -56,8 +57,6 @@
 
 #include "CAPE.h"
 
-using namespace Arducam;
-
 // ---------------------------------------------------------------------------
 // Tunable settings. Every one has a command-line flag and a live slider.
 // ---------------------------------------------------------------------------
@@ -73,7 +72,7 @@ struct Settings {
     int bins = 12;          // direction histogram bins per axis (CAPE: 20). Fewer = more tolerant
     int hold = 4;           // keep showing a surface for this many frames after it drops out
     int confirm = 2;        // a new surface must be seen this many frames before it is shown
-    int range_mm = 4000;    // camera range mode: 2000 or 4000
+    int range_mm = 4000;    // Arducam range mode: 2000 or 4000
     int min_area_px = 150;  // don't draw outlines smaller than this (pixels)
     int scale = 0;          // display zoom, 0 = automatic
     bool headless = false;  // no window, print stats only
@@ -89,12 +88,9 @@ struct Settings {
     // channel (keep in sync with depth_camera_node_name in shared/cameras.json).
     std::string camera_name = "rp1-cfe-csi2_ch0";
     int camera_index = -1;  // -1 = find by camera_name
+    std::string camera = "arducam";  // depth camera: arducam or r200
+    std::string r200_calibration;    // empty = the repo file matching the R200's serial
 };
-
-// Physical offset from the ToF camera to the RGB camera used for stylus
-// tracking (metres), so both data streams share one frame. The ToF sits
-// 14.5 mm ABOVE the RGB camera, same horizontal position, no depth offset.
-static const double CAMERA_OFFSET_TOF_TO_RGB_M[3] = {0.0, -0.0145, 0.0};
 
 struct Slider { const char* name; int* value; int min; int max; const char* flag; };
 
@@ -124,7 +120,9 @@ static void usage(const char* prog, Settings& S)
     for (auto& s : sliders(S))
         std::cout << "  " << std::left << std::setw(12) << s.flag << " N   " << s.name
                   << " (" << s.min << "-" << s.max << ", default " << *s.value << ")\n";
-    std::cout << "  --range N      camera range mode 2000 or 4000 (default 4000)\n"
+    std::cout << "  --camera NAME  depth camera: arducam (default) or r200\n"
+              << "  --r200-calibration PATH  R200 factory calibration JSON (default: matched by serial)\n"
+              << "  --range N      Arducam range mode 2000 or 4000 (default 4000)\n"
               << "  --min-area N   smallest outline drawn, pixels (default 150)\n"
               << "  --scale N      display zoom (default automatic)\n"
               << "  --headless     no window, print stats to the terminal\n"
@@ -168,6 +166,12 @@ static bool parseArgs(int argc, char** argv, Settings& S)
         if (i + 1 >= argc) { std::cerr << "Missing value for " << a << "\n"; return false; }
         if (a == "--udp-host") { S.udp_host = argv[++i]; continue; }
         if (a == "--camera-name") { S.camera_name = argv[++i]; continue; }
+        if (a == "--r200-calibration") { S.r200_calibration = argv[++i]; continue; }
+        if (a == "--camera") {
+            S.camera = argv[++i];
+            if (S.camera != "arducam" && S.camera != "r200") { std::cerr << "--camera must be arducam or r200\n"; return false; }
+            continue;
+        }
         if (a == "--units") {
             std::string u = argv[++i];
             if (u != "m" && u != "mm") { std::cerr << "--units must be m or mm\n"; return false; }
@@ -193,19 +197,11 @@ static std::string commandLine(Settings& S)
 {
     std::ostringstream o;
     o << "./build/cape_tof";
+    if (S.camera != "arducam") o << " --camera " << S.camera;
     for (auto& s : sliders(S)) o << " " << s.flag << " " << *s.value;
     if (S.range_mm != 4000) o << " --range " << S.range_mm;
     if (S.max_planes != 3) o << " --max-planes " << S.max_planes;
     return o.str();
-}
-
-// The SDK reports intrinsics multiplied by 100.
-static bool readIntrinsic(ArducamTOFCamera& tof, Control c, float& out)
-{
-    int v = 0;
-    if (tof.getControl(c, &v) != 0 || v <= 0) return false;
-    out = v / 100.0f;
-    return true;
 }
 
 static const cv::Vec3b kPalette[] = {
@@ -267,37 +263,35 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, onSignal);
 
     // ------------------------------------------------------------------ camera
-    ArducamTOFCamera tof;
-    int camera_index = S.camera_index >= 0 ? S.camera_index : findVideoIndex(S.camera_name);
-    if (camera_index < 0) {
-        std::cerr << "No video device named " << S.camera_name << " (is the ToF camera connected?)\n";
-        return 1;
+    std::unique_ptr<DepthSource> source;
+    if (S.camera == "r200") {
+        source = openR200Source(S.r200_calibration);
+    } else {
+        int camera_index = S.camera_index >= 0 ? S.camera_index : findVideoIndex(S.camera_name);
+        if (camera_index < 0) {
+            std::cerr << "No video device named " << S.camera_name << " (is the ToF camera connected?)\n";
+            return 1;
+        }
+        source = openArducamSource(camera_index, S.range_mm);
     }
-    std::cout << "Opening ToF camera at /dev/video" << camera_index << "\n";
-    if (tof.open(Connection::CSI, camera_index)) { std::cerr << "Failed to open camera\n"; return 1; }
-    if (tof.start(FrameType::DEPTH_FRAME)) { std::cerr << "Failed to start camera\n"; tof.close(); return 1; }
-    tof.setControl(Control::RANGE, S.range_mm);
-    int range_mm = S.range_mm;
-    tof.getControl(Control::RANGE, &range_mm);
+    if (!source) return 1;
+    const int cam_w = source->width(), cam_h = source->height();
+    const Intrinsics in = source->intrinsics();
+    float fx = in.fx, fy = in.fy, cx = in.cx, cy = in.cy;
 
-    auto info = tof.getCameraInfo();
-    const int cam_w = info.width, cam_h = info.height;
-
-    float fx, fy, cx, cy;
-    if (!(readIntrinsic(tof, Control::INTRINSIC_FX, fx) && readIntrinsic(tof, Control::INTRINSIC_FY, fy) &&
-          readIntrinsic(tof, Control::INTRINSIC_CX, cx) && readIntrinsic(tof, Control::INTRINSIC_CY, cy))) {
-        float diag = std::sqrt(float(cam_w * cam_w + cam_h * cam_h));
-        fx = fy = (diag / 2.0f) / std::tan(35.0f * float(M_PI) / 180.0f);  // ~70 deg diagonal FOV
-        cx = cam_w / 2.0f;
-        cy = cam_h / 2.0f;
-        std::cerr << "Warning: could not read intrinsics from the camera, using an approximation.\n";
-    }
-    if (S.rotate180) {  // image is rotated 180 degrees before use, so the principal point moves too
+    // Upside-down mounting: the image is rotated 180 degrees before use, which mirrors the
+    // principal point and turns the camera's x and y axes around (F = diag(-1, -1, 1)). The
+    // transform to the output camera is expressed in the rotated axes the same way.
+    Eigen::Isometry3d to_output = source->depthToOutput();
+    if (S.rotate180) {
         cx = (cam_w - 1) - cx;
         cy = (cam_h - 1) - cy;
+        Eigen::Isometry3d flip = Eigen::Isometry3d::Identity();
+        flip.linear() = Eigen::Vector3d(-1, -1, 1).asDiagonal();
+        to_output = flip * to_output * flip;
     }
-    std::cout << "Camera " << cam_w << "x" << cam_h << ", range " << range_mm << " mm, fx=" << fx
-              << " fy=" << fy << " cx=" << cx << " cy=" << cy << "\n";
+    std::cout << "Camera " << cam_w << "x" << cam_h << ", fx=" << fx << " fy=" << fy << " cx=" << cx
+              << " cy=" << cy << "\n";
 
     // ------------------------------------------------------------- UDP
     int sock = -1;
@@ -308,8 +302,6 @@ int main(int argc, char** argv)
         dest.sin_port = htons(uint16_t(S.udp_port));
         if (sock < 0 || inet_pton(AF_INET, S.udp_host.c_str(), &dest.sin_addr) != 1) {
             std::cerr << "Failed to set up UDP output to " << S.udp_host << ":" << S.udp_port << "\n";
-            tof.stop();
-            tof.close();
             return 1;
         }
         std::cout << "Sending planes to " << S.udp_host << ":" << S.udp_port << " in "
@@ -318,8 +310,7 @@ int main(int argc, char** argv)
 
     // ------------------------------------------------------------- state
     Pipeline pipe;
-    cv::Mat depth_raw(cam_h, cam_w, CV_32F), depth_f, depth_avg(cam_h, cam_w, CV_32F, 0.0f);
-    float unit_scale = 0.0f;  // 1 if the SDK gives mm, 1000 if metres (detected on first frame)
+    cv::Mat depth_raw, conf, depth_f, depth_avg(cam_h, cam_w, CV_32F, 0.0f);
 
     std::vector<Track> tracks;
     int next_id = 1, frame_no = 0;
@@ -355,43 +346,18 @@ int main(int argc, char** argv)
             pipe.build(cam_w, cam_h, S.patch, S.angle_deg, fx, fy, cx, cy);
         const int W = pipe.W, H = pipe.H, N = W * H;
 
-        // ---- grab a frame
-        ArducamFrameBuffer* frame = tof.requestFrame(200);
-        if (frame == nullptr) continue;
-        FrameFormat fmt;
-        frame->getFormat(FrameType::DEPTH_FRAME, fmt);
-        if (fmt.width != cam_w || fmt.height != cam_h) {
-            std::cerr << "Unexpected frame size " << fmt.width << "x" << fmt.height << "\n";
-            tof.releaseFrame(frame);
-            continue;
-        }
-        cv::Mat d_in(cam_h, cam_w, CV_32F, frame->getData(FrameType::DEPTH_FRAME));
-        cv::Mat c_in(cam_h, cam_w, CV_32F, frame->getData(FrameType::CONFIDENCE_FRAME));
-
-        if (unit_scale == 0.0f) {  // metres or millimetres?
-            cv::Mat valid = (d_in > 0) & (c_in >= S.conf);
-            if (cv::countNonZero(valid) > cam_w * cam_h / 10) {
-                double m = cv::mean(d_in, valid)[0];
-                unit_scale = m < 20.0 ? 1000.0f : 1.0f;
-                std::cout << "Depth units: " << (unit_scale == 1.0f ? "mm" : "metres (converting to mm)") << "\n";
-            } else {
-                tof.releaseFrame(frame);
-                continue;
-            }
-        }
-
-        // ---- clean the depth: rotate, invalid -> 0, then median, then temporal smoothing
-        const float zmax = float(range_mm);
-        cv::Mat conf;
-        d_in.convertTo(depth_raw, CV_32F, unit_scale);
-        c_in.copyTo(conf);
-        tof.releaseFrame(frame);
+        // ---- grab a frame (millimetres) and clean it: rotate, invalid -> 0
+        if (!source->read(depth_raw, conf)) continue;
+        const float zmax = source->maxRangeMm();
         if (S.rotate180) {
             cv::rotate(depth_raw, depth_raw, cv::ROTATE_180);
-            cv::rotate(conf, conf, cv::ROTATE_180);
+            if (!conf.empty()) cv::rotate(conf, conf, cv::ROTATE_180);
         }
-        depth_raw.setTo(0, (conf < S.conf) | (depth_raw > zmax) | (depth_raw != depth_raw));
+        cv::Mat invalid = (depth_raw > zmax) | (depth_raw != depth_raw);
+        if (!conf.empty()) invalid |= (conf < S.conf);
+        depth_raw.setTo(0, invalid);
 
+        // ---- then median, then temporal smoothing
         if (S.median) cv::medianBlur(depth_raw, depth_f, 3);
         else depth_f = depth_raw;
 
@@ -483,10 +449,10 @@ int main(int argc, char** argv)
         // ---- send surfaces over UDP
         if (S.udp) {
             const double k = S.units_mm ? 1.0 : 0.001;  // internal mm -> output units
-            const double m_to_out = S.units_mm ? 1000.0 : 1.0;  // offset is in metres
-            const double off[3] = {CAMERA_OFFSET_TOF_TO_RGB_M[0] * m_to_out,
-                                   CAMERA_OFFSET_TOF_TO_RGB_M[1] * m_to_out,
-                                   CAMERA_OFFSET_TOF_TO_RGB_M[2] * m_to_out};
+            const Eigen::Matrix3d R = to_output.linear();
+            const Eigen::Vector3d t_mm = to_output.translation() * 1000.0;
+            // A depth-camera point (mm) in the output camera's frame and units.
+            auto out = [&](const Eigen::Vector3d& p) -> Eigen::Vector3d { return (R * p + t_mm) * k; };
             struct Out { double area; std::string json; };
             std::vector<Out> outs;
             for (auto* t : shown) {
@@ -520,15 +486,16 @@ int main(int argc, char** argv)
                 Eigen::Vector3d n = t->n;
                 double d = t->d;
                 if (n.dot(centroid) > 0) { n = -n; d = -d; }
+                const Eigen::Vector3d c_out = out(centroid), n_out = R * n;
 
                 // simplified outline; each corner projected onto the plane along its pixel ray
                 std::vector<cv::Point> approx;
                 cv::approxPolyDP(cs[best], approx, 0.02 * cv::arcLength(cs[best], true), true);
                 std::ostringstream js;
                 js << std::fixed << std::setprecision(S.units_mm ? 2 : 5);
-                js << "{\"id\":" << t->id << ",\"centroid\":[" << centroid[0] * k + off[0] << ","
-                   << centroid[1] * k + off[1] << "," << centroid[2] * k + off[2] << "],";
-                js << std::setprecision(5) << "\"normal\":[" << n[0] << "," << n[1] << "," << n[2] << "],";
+                js << "{\"id\":" << t->id << ",\"centroid\":[" << c_out[0] << "," << c_out[1] << ","
+                   << c_out[2] << "],";
+                js << std::setprecision(5) << "\"normal\":[" << n_out[0] << "," << n_out[1] << "," << n_out[2] << "],";
                 js << std::setprecision(S.units_mm ? 2 : 5) << "\"corners_flat\":[";
                 bool first = true;
                 for (auto& p : approx) {
@@ -540,7 +507,8 @@ int main(int argc, char** argv)
                     else X = ray * centroid[2];  // ray nearly parallel to the plane: fall back
                     if (!first) js << ",";
                     first = false;
-                    js << X[0] * k + off[0] << "," << X[1] * k + off[1] << "," << X[2] * k + off[2];
+                    const Eigen::Vector3d X_out = out(X);
+                    js << X_out[0] << "," << X_out[1] << "," << X_out[2];
                 }
                 js << "]}";
                 outs.push_back({best_area, js.str()});
@@ -644,8 +612,6 @@ int main(int argc, char** argv)
     }
 
     std::cout << "Settings used:\n  " << commandLine(S) << "\n";
-    tof.stop();
-    tof.close();
     if (sock >= 0) close(sock);
     if (!S.headless) cv::destroyAllWindows();
     return 0;
