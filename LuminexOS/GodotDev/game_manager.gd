@@ -23,6 +23,8 @@ extends Node
 @export var calibration_hold_time: float = 1.0
 
 var _connected: bool = false
+## Seconds between starting CAPE and the stylus tracker (see _start_tracker_after_cape).
+const TRACKER_START_DELAY := 2.0
 
 ## Launched as Luminex Stylus View Calibrate: the same start-up screens, with the stylus
 ## model's size and position tunable, then a mock plane (no depth camera) for tuning the ray.
@@ -115,20 +117,31 @@ func _on_stylus_connected():
 
 
 func _enter_plane_selection():
-	stylus_tracker_pid = Services.launch_stylus_tracker()
-
 	stylus.preview = false
 	stylus.visible = show_debug_stylus_in_plane_selection
 	stylus_ray.set_ray_visible(true)
 
 	if stylus_view_mode:
+		stylus_tracker_pid = Services.launch_stylus_tracker()
 		_enter_mock_plane_scene()
 		return
 
 	cape_pid = Services.launch_cape(head_anchor.calibration.disparity_shift)
+	_start_tracker_after_cape()
 	plane_selection_panel.visible = true
 	plane_selection_panel.modulate.a = 0.0
 	await _fade_control(plane_selection_panel, 0.0, 1.0)
+
+
+# The R200 rejects being opened by two programs at the same instant: CAPE's projector
+# and depth setup then fail and the camera stays stuck until re-plugged. So CAPE sets the
+# camera up first and the tracker (colour stream) starts once that is done.
+func _start_tracker_after_cape():
+	var cape_at_start := cape_pid
+	await get_tree().create_timer(TRACKER_START_DELAY).timeout
+	# Skip if the stylus disconnected (and plane selection was torn down) meanwhile.
+	if _connected and cape_pid == cape_at_start and stylus_tracker_pid == -1:
+		stylus_tracker_pid = Services.launch_stylus_tracker()
 
 
 func _start_model_tuning():
