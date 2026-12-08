@@ -76,6 +76,9 @@ def find_devices() -> dict[str, str]:
     for node in V4L_SYSFS.glob("video*"):
         if not (node / "name").read_text().startswith(R200_NAME):
             continue
+        # Each interface has two nodes: the stream (sysfs index 0) and its metadata (index 1).
+        if (node / "index").read_text().strip() != "0":
+            continue
         interface = (node / "device").resolve().name.rsplit(":", 1)[-1]
         for stream, stream_interface in STREAM_INTERFACES.items():
             if interface == stream_interface:

@@ -42,15 +42,17 @@ struct R200Node {
     fs::path sysfs;      // /sys/class/video4linux/videoN
 };
 
-// The R200 node on the given USB interface, or an empty device if not found.
+// The R200 node on the given USB interface, or an empty device if not found. Each interface
+// has two nodes: the stream itself (sysfs index 0) and its metadata (index 1).
 R200Node findNode(const std::string& interface)
 {
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator("/sys/class/video4linux", ec)) {
-        std::ifstream name_file(entry.path() / "name");
-        std::string name;
+        std::ifstream name_file(entry.path() / "name"), index_file(entry.path() / "index");
+        std::string name, index;
         std::getline(name_file, name);
-        if (name.rfind(R200_NAME, 0) != 0) continue;
+        std::getline(index_file, index);
+        if (name.rfind(R200_NAME, 0) != 0 || index != "0") continue;
         std::string usb_interface = fs::canonical(entry.path() / "device", ec).filename().string();
         if (usb_interface.size() > interface.size() &&
             usb_interface.compare(usb_interface.size() - interface.size(), interface.size(), interface) == 0 &&
