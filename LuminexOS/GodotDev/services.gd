@@ -14,9 +14,14 @@ static func launch_head_tracker() -> int:
 	return launch_native(HEAD_TRACKER, [Protocol.host(), str(Protocol.port("head_orientation"))])
 
 
-static func launch_cape() -> int:
-	return launch_native(CAPE, ["--headless", "--udp-host", Protocol.host(),
-		"--udp-port", str(Protocol.port("planes"))])
+## CAPE plane detection on this branch's depth camera (shared/cameras.json). On the R200,
+## disparity_shift moves its stereo depth window nearer (see GlassesCalibration).
+static func launch_cape(disparity_shift: int = 0) -> int:
+	var args := PackedStringArray(["--headless", "--camera", Cameras.depth_camera(),
+		"--udp-host", Protocol.host(), "--udp-port", str(Protocol.port("planes"))])
+	if Cameras.is_r200():
+		args.append_array(["--disparity-shift", str(disparity_shift)])
+	return launch_native(CAPE, args)
 
 
 static func launch_stylus_receiver() -> int:

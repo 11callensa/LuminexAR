@@ -49,4 +49,5 @@ std::unique_ptr<DepthSource> openArducamSource(int camera_index, int range_mm);
 // Intel RealSense R200 over USB, found by its USB interface. Uses the camera's factory
 // calibration from calibration_path, or, if empty, from the r200_calibration_<serial>.json
 // matching the connected camera in the repo's LuminexScripts/RealSense_R200 folder.
-std::unique_ptr<DepthSource> openR200Source(const std::string& calibration_path);
+// disparity_shift moves the stereo depth window nearer (0 = the camera's default range).
+std::unique_ptr<DepthSource> openR200Source(const std::string& calibration_path, int disparity_shift);

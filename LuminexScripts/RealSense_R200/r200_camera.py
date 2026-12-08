@@ -8,17 +8,11 @@ standard UVC device, so OpenCV reads it directly with no extra dependencies.
 import ctypes
 import fcntl
 import os
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-V4L_SYSFS = Path("/sys/class/video4linux")
-R200_NAME = "Intel RealSense 3D Camera R200"
-
-# All six R200 video nodes share one name and their /dev/videoN numbers depend on plug-in
-# order, but each stream sits on a fixed USB interface of the camera.
-STREAM_INTERFACES = {"infrared": "1.0", "depth": "1.2", "colour": "1.4"}
+from shared import cameras
 
 DEPTH_SIZE = (628, 469)
 COLOUR_SIZE = (640, 480)
@@ -71,22 +65,8 @@ def set_emitter(control_device: str, on: bool) -> None:
 
 
 def find_devices() -> dict[str, str]:
-    """Maps "infrared", "depth" and "colour" to their /dev/videoN paths."""
-    devices: dict[str, str] = {}
-    for node in V4L_SYSFS.glob("video*"):
-        if not (node / "name").read_text().startswith(R200_NAME):
-            continue
-        # Each interface has two nodes: the stream (sysfs index 0) and its metadata (index 1).
-        if (node / "index").read_text().strip() != "0":
-            continue
-        interface = (node / "device").resolve().name.rsplit(":", 1)[-1]
-        for stream, stream_interface in STREAM_INTERFACES.items():
-            if interface == stream_interface:
-                devices[stream] = f"/dev/{node.name}"
-    missing = set(STREAM_INTERFACES) - set(devices)
-    if missing:
-        raise RuntimeError(f"R200 {', '.join(sorted(missing))} stream not found; is the camera plugged in?")
-    return devices
+    """Maps "infrared", "depth" and "colour" to their /dev/videoN paths (see shared/cameras.py)."""
+    return cameras.r200_devices()
 
 
 def _open(device: str, fourcc: str, size: tuple[int, int], fps: int, raw: bool) -> cv2.VideoCapture:

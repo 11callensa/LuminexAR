@@ -7,7 +7,9 @@ extends RefCounted
 ## Saved on the Pi under user://, so deploys never overwrite it. Kept apart from
 ## GlassesCalibration, whose values are tuned by eye for planes and displaced the stylus.
 
-const SAVE_PATH := "user://stylus_view.json"
+## Per camera (see Cameras.user_file): the ray offset depends on where the tracking camera sits.
+static func save_path() -> String:
+	return Cameras.user_file("stylus_view")
 
 static var _shared: StylusViewSettings
 
@@ -32,9 +34,9 @@ static func shared() -> StylusViewSettings:
 
 
 func save() -> bool:
-	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(save_path(), FileAccess.WRITE)
 	if file == null:
-		push_error("Could not save stylus view settings to " + SAVE_PATH)
+		push_error("Could not save stylus view settings to " + save_path())
 		return false
 	file.store_string(JSON.stringify({
 		"model_scale": model_scale,
@@ -42,24 +44,24 @@ func save() -> bool:
 		"ray_offset": _to_array(ray_offset),
 		"ray_thickness": ray_thickness,
 	}, "  "))
-	print("Stylus view settings saved to ", ProjectSettings.globalize_path(SAVE_PATH))
+	print("Stylus view settings saved to ", ProjectSettings.globalize_path(save_path()))
 	return true
 
 
 static func load_or_default() -> StylusViewSettings:
 	var settings := StylusViewSettings.new()
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not FileAccess.file_exists(save_path()):
 		print("No saved stylus view settings; using defaults")
 		return settings
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path()))
 	if not data is Dictionary:
-		push_error("Unreadable stylus view settings " + SAVE_PATH + "; using defaults")
+		push_error("Unreadable stylus view settings " + save_path() + "; using defaults")
 		return settings
 	settings.model_scale = data.get("model_scale", settings.model_scale)
 	settings.preview_offset = _to_vector(data.get("preview_offset"), settings.preview_offset)
 	settings.ray_offset = _to_vector(data.get("ray_offset"), settings.ray_offset)
 	settings.ray_thickness = data.get("ray_thickness", settings.ray_thickness)
-	print("Loaded stylus view settings from ", ProjectSettings.globalize_path(SAVE_PATH))
+	print("Loaded stylus view settings from ", ProjectSettings.globalize_path(save_path()))
 	return settings
 
 

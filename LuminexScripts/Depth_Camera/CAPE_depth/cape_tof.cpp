@@ -90,6 +90,7 @@ struct Settings {
     int camera_index = -1;  // -1 = find by camera_name
     std::string camera = "arducam";  // depth camera: arducam or r200
     std::string r200_calibration;    // empty = the repo file matching the R200's serial
+    int disparity_shift = 0;         // R200 only: move the depth window nearer
 };
 
 struct Slider { const char* name; int* value; int min; int max; const char* flag; };
@@ -122,6 +123,7 @@ static void usage(const char* prog, Settings& S)
                   << " (" << s.min << "-" << s.max << ", default " << *s.value << ")\n";
     std::cout << "  --camera NAME  depth camera: arducam (default) or r200\n"
               << "  --r200-calibration PATH  R200 factory calibration JSON (default: matched by serial)\n"
+              << "  --disparity-shift N  R200 depth window shift, 0 = default range (0-512)\n"
               << "  --range N      Arducam range mode 2000 or 4000 (default 4000)\n"
               << "  --min-area N   smallest outline drawn, pixels (default 150)\n"
               << "  --scale N      display zoom (default automatic)\n"
@@ -188,6 +190,7 @@ static bool parseArgs(int argc, char** argv, Settings& S)
         if (a == "--udp-port") { S.udp_port = v; found = true; }
         if (a == "--camera-index") { S.camera_index = std::max(0, v); found = true; }
         if (a == "--max-planes") { S.max_planes = std::max(0, v); found = true; }
+        if (a == "--disparity-shift") { S.disparity_shift = std::max(0, v); found = true; }
         if (!found) { std::cerr << "Unknown option: " << a << "\n"; return false; }
     }
     return true;
@@ -198,6 +201,7 @@ static std::string commandLine(Settings& S)
     std::ostringstream o;
     o << "./build/cape_tof";
     if (S.camera != "arducam") o << " --camera " << S.camera;
+    if (S.disparity_shift != 0) o << " --disparity-shift " << S.disparity_shift;
     for (auto& s : sliders(S)) o << " " << s.flag << " " << *s.value;
     if (S.range_mm != 4000) o << " --range " << S.range_mm;
     if (S.max_planes != 3) o << " --max-planes " << S.max_planes;
@@ -265,7 +269,7 @@ int main(int argc, char** argv)
     // ------------------------------------------------------------------ camera
     std::unique_ptr<DepthSource> source;
     if (S.camera == "r200") {
-        source = openR200Source(S.r200_calibration);
+        source = openR200Source(S.r200_calibration, S.disparity_shift);
     } else {
         int camera_index = S.camera_index >= 0 ? S.camera_index : findVideoIndex(S.camera_name);
         if (camera_index < 0) {

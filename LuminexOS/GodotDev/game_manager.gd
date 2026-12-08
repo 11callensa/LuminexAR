@@ -125,7 +125,7 @@ func _enter_plane_selection():
 		_enter_mock_plane_scene()
 		return
 
-	cape_pid = Services.launch_cape()
+	cape_pid = Services.launch_cape(head_anchor.calibration.disparity_shift)
 	plane_selection_panel.visible = true
 	plane_selection_panel.modulate.a = 0.0
 	await _fade_control(plane_selection_panel, 0.0, 1.0)

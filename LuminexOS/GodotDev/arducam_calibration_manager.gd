@@ -21,7 +21,7 @@ var prompt: Label
 func _ready() -> void:
 	GlassesScreen.move_window_to_glasses(get_window())
 	head_tracker_pid = Services.launch_head_tracker()
-	cape_pid = Services.launch_cape()
+	cape_pid = Services.launch_cape(head_anchor.calibration.disparity_shift)
 	prompt = _make_prompt()
 	get_tree().root.close_requested.connect(_quit)
 

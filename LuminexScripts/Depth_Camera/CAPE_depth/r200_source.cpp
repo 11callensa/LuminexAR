@@ -17,6 +17,7 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <climits>
 #include <filesystem>
 #include <fstream>
@@ -34,8 +35,9 @@ const std::string DEPTH_INTERFACE = "1.2";
 const std::string INFRARED_INTERFACE = "1.0";  // owns the vendor controls (extension unit)
 constexpr int DEPTH_W = 628, DEPTH_H = 469, FPS = 30;
 constexpr float MAX_RANGE_MM = 6000.0f;
-// Vendor extension unit (librealsense v1's lr_xu) and its projector control.
-constexpr uint8_t XU_UNIT = 2, XU_EMITTER = 8;
+// Vendor extension unit (librealsense v1's lr_xu) and its projector and depth-window controls.
+constexpr uint8_t XU_UNIT = 2, XU_EMITTER = 8, XU_DISPARITY_SHIFT = 19;
+constexpr int DISPARITY_SHIFT_MAX = 512;
 
 struct R200Node {
     std::string device;  // /dev/videoN
@@ -82,17 +84,17 @@ fs::path calibrationDir()
     return exe.parent_path().parent_path().parent_path().parent_path() / "RealSense_R200";
 }
 
-bool setEmitter(const std::string& control_device, bool on)
+// Sets one of the R200's vendor controls through uvcvideo's raw extension-unit access.
+bool setVendorControl(const std::string& control_device, uint8_t selector, void* data, uint16_t size)
 {
     int fd = ::open(control_device.c_str(), O_RDWR);
     if (fd < 0) return false;
-    uint8_t value = on ? 1 : 0;
     uvc_xu_control_query query{};
     query.unit = XU_UNIT;
-    query.selector = XU_EMITTER;
+    query.selector = selector;
     query.query = UVC_SET_CUR;
-    query.size = 1;
-    query.data = &value;
+    query.size = size;
+    query.data = static_cast<uint8_t*>(data);
     bool ok = ioctl(fd, UVCIOC_CTRL_QUERY, &query) == 0;
     ::close(fd);
     return ok;
@@ -107,7 +109,7 @@ std::vector<double> readNumbers(const cv::FileNode& node)
 
 class R200Source : public DepthSource {
 public:
-    bool open(const std::string& calibration_path)
+    bool open(const std::string& calibration_path, int disparity_shift)
     {
         R200Node depth = findNode(DEPTH_INTERFACE);
         R200Node infrared = findNode(INFRARED_INTERFACE);
@@ -122,8 +124,14 @@ public:
 
         // The projector gives stereo matching texture on plain surfaces such as walls. Intel's
         // SDK switched it on for depth; raw V4L2 streaming leaves it as it was.
-        if (!setEmitter(infrared.device, true))
+        uint8_t emitter_on = 1;
+        if (!setVendorControl(infrared.device, XU_EMITTER, &emitter_on, sizeof(emitter_on)))
             std::cerr << "Warning: could not switch the R200 projector on; plain surfaces may have no depth.\n";
+        uint32_t shift = uint32_t(std::clamp(disparity_shift, 0, DISPARITY_SHIFT_MAX));
+        if (!setVendorControl(infrared.device, XU_DISPARITY_SHIFT, &shift, sizeof(shift)))
+            std::cerr << "Warning: could not set the R200 disparity shift.\n";
+        else
+            std::cout << "R200 disparity shift " << shift << "\n";
 
         // Z16 depth arrives as raw bytes: OpenCV cannot convert it to colour.
         capture_.open(depth.device, cv::CAP_V4L2);
@@ -191,9 +199,9 @@ private:
 
 }  // namespace
 
-std::unique_ptr<DepthSource> openR200Source(const std::string& calibration_path)
+std::unique_ptr<DepthSource> openR200Source(const std::string& calibration_path, int disparity_shift)
 {
     auto source = std::make_unique<R200Source>();
-    if (!source->open(calibration_path)) return nullptr;
+    if (!source->open(calibration_path, disparity_shift)) return nullptr;
     return source;
 }
