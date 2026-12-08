@@ -17,8 +17,9 @@ from shared import cameras, protocol
 SHOW_DEBUG_WINDOW = os.environ.get("STYLUS_TRACKER_DEBUG", "0") == "1"
 SHOW_DEBUG_WINDOW = False
 
-# Found by identity: the /dev/videoN number depends on camera plug-in order.
-CAMERA_DEVICE = cameras.rgb_camera_path()
+# This branch's tracking camera (shared/cameras.json), found by identity: the 8MP USB
+# camera, or the R200's colour camera.
+STYLUS_CAMERA = cameras.stylus_camera()
 
 FRAME_WIDTH = 640
 FRAME_HEIGHT = 480
@@ -34,24 +35,19 @@ ORIENTATION_SMOOTHING_ALPHA = 0.25
 
 
 # --- Camera calibration ---
-# These MUST come from calibrating your actual USB camera
-# (e.g. OpenCV's checkerboard calibration routine).
-# Values below are placeholders and will give WRONG positions
-# until replaced.
+# Lens intrinsics come with the camera: the 8MP camera's checkerboard calibration
+# (Camera_Tools/rgb_camera_instrinsics.json) or the R200's factory calibration. They are
+# what make positions, and so the app's millimetre dimensions, accurate.
+CAMERA_MATRIX = STYLUS_CAMERA.camera_matrix.copy()
+DIST_COEFFS = STYLUS_CAMERA.dist_coeffs.copy()
 
-CAMERA_MATRIX = np.array([
-    [286.2156140069149,   0.0, 324.5622360463774],
-    [  0.0, 287.05805559161655, 254.53957821315856],
-    [  0.0,   0.0,              1.0]
-], dtype=np.float32)
-
-DIST_COEFFS = np.array([
-    -0.07836596068835232,
-     0.15429477011882933,
-    -0.001598179423988055,
-    -0.0004396419764734527,
-    -0.08441437186131859
-], dtype=np.float32)
+if STYLUS_CAMERA.upside_down:
+    # Frames are rotated 180 degrees before tracking (as CAPE does with depth), so positions
+    # share CAPE's frame. That mirrors the principal point and flips the sign of the two
+    # tangential distortion terms; the radial ones are unchanged.
+    CAMERA_MATRIX[0, 2] = (FRAME_WIDTH - 1) - CAMERA_MATRIX[0, 2]
+    CAMERA_MATRIX[1, 2] = (FRAME_HEIGHT - 1) - CAMERA_MATRIX[1, 2]
+    DIST_COEFFS[2:4] *= -1
 
 
 # --- Marker physical size ---
@@ -241,7 +237,9 @@ def quaternion_slerp(q_from, q_to, t):
 # Main loop
 # =========================================================
 
-cap = cv2.VideoCapture(CAMERA_DEVICE, cv2.CAP_V4L2)
+cap = cv2.VideoCapture(STYLUS_CAMERA.device, cv2.CAP_V4L2)
+if STYLUS_CAMERA.fourcc:
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*STYLUS_CAMERA.fourcc))
 cap.set(cv2.CAP_PROP_FRAME_WIDTH, FRAME_WIDTH)
 cap.set(cv2.CAP_PROP_FRAME_HEIGHT, FRAME_HEIGHT)
 
@@ -258,6 +256,9 @@ try:
 
         if not ret:
             continue
+
+        if STYLUS_CAMERA.upside_down:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
 
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
