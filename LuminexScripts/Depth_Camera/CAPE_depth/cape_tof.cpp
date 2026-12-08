@@ -156,6 +156,24 @@ static int findVideoIndex(const std::string& name, const std::string& sysfs_dir 
     return best;
 }
 
+// Slider settings tuned for each camera; command-line flags still override them. The
+// Settings defaults above are the Arducam's.
+static void applyCameraDefaults(int argc, char** argv, Settings& S)
+{
+    for (int i = 1; i + 1 < argc; ++i)
+        if (std::string(argv[i]) == "--camera") S.camera = argv[i + 1];
+    if (S.camera == "r200") {
+        // Tuned with the sliders on the R200 (2026-12-08). Its stereo depth is noisier than
+        // the ToF's: larger cells and stricter flatness, seeding and confirmation keep walls
+        // and desks whole and stable instead of fragmenting.
+        S.patch = 17;
+        S.flatness = 109;
+        S.min_seed = 6;
+        S.hold = 3;
+        S.confirm = 5;
+    }
+}
+
 static bool parseArgs(int argc, char** argv, Settings& S)
 {
     auto sl = sliders(S);
@@ -262,6 +280,7 @@ struct Track {
 int main(int argc, char** argv)
 {
     Settings S;
+    applyCameraDefaults(argc, argv, S);
     if (!parseArgs(argc, argv, S)) { usage(argv[0], S); return 1; }
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
